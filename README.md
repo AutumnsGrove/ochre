@@ -7,8 +7,17 @@ sounds nice and thats enough for me."* It happens to be an earth pigment, which 
 worn industrial valley, but that is a coincidence and not the reason. Chosen 2026-12-07; it replaced the working
 title `kiln`.
 
-This is **not** the game. The game is [`../rig`](../rig), and nothing here is built inside it. Rig keeps the decisions
-that constrain this tool; this tool makes the artefacts Rig needs.
+This is **not** the game. The game is [Rig](https://github.com/AutumnsGrove/rig), and nothing here is built inside it.
+Rig keeps the decisions that constrain this tool; this tool makes the artefacts Rig needs.
+
+## Reading this outside our machines
+
+This repo is public. Two things it talks about are not on GitHub in the same checkout:
+
+- **Rig** is public, and is linked by URL above.
+- **The homelab** this is meant to run on is documented privately. [`docs/DEPLOY.md`](docs/DEPLOY.md) therefore describes
+  the *shape* of a deployment — watchdog, log file, loopback, backups, a cap on scratch space — and leaves hostnames,
+  addresses, ports and paths to be filled in where it actually lands. Nothing here identifies anybody's network.
 
 ## What it is
 
@@ -28,7 +37,7 @@ Rig decided its look on 2026-12-07: **top-down 2D, pre-rendered-era, painted pla
 It also decided the assets cannot be bought and cannot be hand-drawn, and that a one-shot image generation prompt
 produces a plausible picture that is wrong on inspection. So the assets have to be *made*, slowly, by a model with
 tools and a medium — the approach stillwet documented in
-[`../rig/inspiration/stillwet.md`](../rig/inspiration/stillwet.md).
+[Rig's note on stillwet](https://github.com/AutumnsGrove/rig/blob/main/inspiration/stillwet.md).
 
 The difference from stillwet is the goal, and it is Autumn's own framing:
 
