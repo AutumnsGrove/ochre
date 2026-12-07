@@ -39,14 +39,16 @@ quality baseline. A $10–60 sitting is out of budget | Rig D104 | Hers |
 | K21 | **`render` (image model) is off by default and its output is a base, never a result** | A general model downscaled is a crushed photograph, not art made at that size | Agent |
 | K22 | **Commits go straight to `main`**, Conventional Commits, committed very often | Rig's standing arrangement for solo agent work | Hers |
 | K23 | **Replay reproduces the canvas and the decisions, not the model** — stated in the log and in the docs rather than implied | Claiming otherwise would be a lie in the artefact | Agent |
+| K24 | **The project is called Ochre.** Not related to what the studio does; she liked the sound of it, and that was enough. It replaced the working title `kiln` | Her words: "i like ochre. its not really related to what is being done, but it sounds nice and thats enough for me." | Hers |
+| K25 | **Many canvas formats, one pixel density.** Formats scale freely — micro up to the full map canvas — but an asset is never rescaled to fit a room, because a second density means assets that cannot sit beside each other | Her instinct was that rooms should scale to very small, small, medium and up to a map; the density distinction is what makes that safe | Hers, split out by Agent |
 
 ## Open
 
 | # | Question | Notes |
 |---|---|---|
-| O1 | **The resolution**, exactly | Rig D94 says low; the number is not chosen. Rig's note keeps 320×180 (Celeste) and 480×270 open. It is a project constant and it gates every dimension in every brief |
+| O1 | **The pixel density**, exactly — and therefore the format sizes | Rig D94 says low; the number is not chosen. 320×180 (Celeste) and 480×270 are the open candidates. This is the one constant that blocks real painting, because it is baked into every row of every brief. The format table in [`SPEC.md`](SPEC.md) § Formats and density is a proposal and moves with it |
 | O2 | **The palette** | Rig D92 says one ramp; the colours are not chosen. C1 and C5 need it to be real. See [`palettes/README.md`](../palettes/README.md) |
 | O3 | **Animation** | Frames, directions, and the consistency problem. Deliberately out of scope until the stills work |
 | O4 | **Where her manual placement happens** | The spec assumes the web surface. That surface is milestone 3 and may change shape |
-| O5 | **The name** | `kiln` is a working title, like `Rig` is |
+| O5 | ~~**The name**~~ | Settled: **Ochre** (K24) |
 | O6 | **When the map room gets a `render` hook at all** | Off by default and possibly never on. Rig's texture work is the argument against |
