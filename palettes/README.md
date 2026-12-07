@@ -1,8 +1,9 @@
 # Palettes
 
-**The colours here are a proposal, not a decision.** Rig owns the canonical palette (`rig/palettes/dusk-salvage.json`);
-this is a vendored copy so the studio works offline and so the format can be exported to other tools. Autumn's call on
-the *shape* is what is settled; which hexes sit on it is still hers to make.
+**Approved in review on 2026-12-07 — "this looks excellent!" — and still `PROPOSAL` until a crate proves it** (K33). The
+first crate painted against this sheet that passes C1–C5 flips the status and bumps the version. Rig owns the canonical
+palette (`rig/palettes/dusk-salvage.json`); this is a vendored copy so the studio works offline and so the format can be
+exported to other tools.
 
 Ochre may run a sitting against a palette whose `status` is not `"final"`. The manifest records the palette name and
 version, so an asset painted against a proposal is identifiable as one. That is the only place painting against a
