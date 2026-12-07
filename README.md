@@ -70,5 +70,6 @@ fit.
 | [`docs/PLAN.md`](docs/PLAN.md) | The order to build it in, and the filled homelab intake sheet |
 | [`docs/DEPLOY.md`](docs/DEPLOY.md) | Running it on the homelab |
 | [`STACK.md`](STACK.md) | Every crate, why it is there, and the ones deliberately not chosen |
+| [`docs/RUST-NOTES.md`](docs/RUST-NOTES.md) | The teaching notes: Rust from a Python/TS/Go starting point, crate by crate |
 | [`SECURITY.md`](SECURITY.md) | How to report a problem privately, and what counts |
 | [`personas/`](personas/) | The two artist prefixes |

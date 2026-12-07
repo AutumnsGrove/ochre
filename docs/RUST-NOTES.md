@@ -1,0 +1,189 @@
+# Rust notes
+
+Reference notes for the person directing this project, not a gate. They exist because Ochre is Autumn's first real Rust
+project: read a section when it becomes relevant, skip the rest, and nothing here blocks a milestone.
+
+If a note and the compiler disagree, the compiler wins and this file gets fixed in the same commit.
+
+---
+
+## 1. How Rust is shaped, if you are coming from Python, TypeScript or Go
+
+The one thing that surprises everybody: **the standard library is small on purpose.** Go ships an HTTP server, a JSON
+encoder, TLS, a SQL driver interface and a time formatter in `std`. Rust ships the language, threads, files, and not
+much else. HTTP, JSON, TLS, SQL and logging are all crates. That is why [`STACK.md`](../STACK.md) has eleven rows where
+a Go project would have three: the crates are the batteries, and each one is a thing we chose and must maintain.
+
+| Piece | Go | Rust |
+|---|---|---|
+| Code sharing | modules + `go get` | **crates** from crates.io, `Cargo.toml` + a committed `Cargo.lock` |
+| Nouns | package | **crate**; a *binary* crate is `src/main.rs`, a *library* crate is `src/lib.rs` |
+| Import | `import "net/http"` | `use std::fs;` / `use clap::Parser;` |
+| Interfaces | implicit, structural, at the call site | **traits**, implemented explicitly with `impl Trait for Type`, checked at compile time |
+| Generator of code | `go generate`, hand-written | **derive macros**: `#[derive(Debug, Clone)]` writes impls for you at compile time |
+| Cleanup | `defer f.Close()` | **`Drop`**, or a guard struct; runs when a value leaves scope |
+| Errors | `if err != nil { return err }` | `Result<T, E>` and the `?` operator. No exceptions, ever |
+| "No value" | `nil` | `Option<T>` — `Some(x)` or `None`. There is no null |
+| Concurrency | goroutines + channels | `async`/`await` on a runtime (tokio) for I/O; real threads via `std::thread` |
+| Tests | `foo_test.go` beside the code | `#[cfg(test)] mod tests` in the same file, plus `tests/` for integration |
+| Formatting | `gofmt`, non-negotiable | `rustfmt`, non-negotiable |
+| Linting | `go vet`, `staticcheck` | `clippy`, run as `-D warnings` |
+
+Two habits that transfer directly: tests live next to code, and everything is formatted by one tool.
+
+---
+
+## 2. The concepts, in the order they will bite
+
+### Ownership and borrowing
+
+Rust has no garbage collector. Instead, every value has one owner, and when the owner goes out of scope the value is
+freed. You can *borrow* it: `&x` to read, `&mut x` to change, and only one mutable borrow at a time.
+
+What this looks like in practice: you will get a compile error saying a value was moved or borrowed twice, and the fix is
+usually "pass a reference" or "clone it". The compiler is not being pedantic, it is showing you a bug that in Go would be
+two goroutines writing the same map.
+
+Python/TS analogy: it feels like the interpreter's reference counting, except the checker runs before your program does
+and refuses to let you hold a dangling reference.
+
+### `Result`, `?`, and `Option`
+
+There are no exceptions. A function that can fail returns `Result<T, E>`, and `?` propagates the error to the caller.
+`Option<T>` is the same idea for "might be nothing".
+
+```rust
+fn read_log(path: &Path) -> Result<Vec<Event>, LogError> {
+    let text = std::fs::read_to_string(path)?;   // ? returns early on error
+    parse_log(&text)                             // the last expression is the return value
+}
+```
+
+Notes that matter for this project:
+
+- **No `unwrap()` in code that runs unattended.** `unwrap()` panics; a panic in the container is a restart mid-sitting.
+  It is fine in tests and in a `main` that has already validated its arguments.
+- **Every error we return gets a sentence a person can act on.** The house rule is "log *or* return, never both".
+- We build error enums by hand with `impl From` for conversions. `thiserror` and `anyhow` are the popular crates for this;
+  neither is in `STACK.md` yet, so neither is in the build. Adding one means adding a row and saying why.
+
+### Traits, `derive`, and why compile times grow
+
+A trait is a set of behaviours (`Serialize` = "this type can be turned into JSON"). `#[derive(Serialize)]` tells a
+*procedural macro* to generate that implementation for you.
+
+That generation is real code, and it is why `serde` and `clap` dominate compile times. It is a good trade — you write a
+struct, you get a parser — but it is why we do not add crates casually and why milestone 0 links only four.
+
+### Modules, `pub`, and where code lives
+
+Our layout, which is the Rust house shape on the homelab:
+
+```
+Cargo.toml
+src/main.rs        thin: parse args, call a function, map the error to an exit code
+src/lib.rs         the crate's public surface (if there is one)
+src/<module>.rs     the actual logic, split by noun: canvas, log, gate, persona, brief
+tests/             integration tests that drive the built binary
+```
+
+Nothing outside `main.rs` calls `process::exit`. `pub` is the only way something is visible outside its module, so the
+`pub` keywords are the API.
+
+### Lifetimes, `Copy`, and `Clone`
+
+You will see `<'a>` in signatures. It means "this returned value borrows from that argument". Most of the time it is
+invisible; it shows up when a struct holds a reference. If a lifetime fight starts, the boring fix is to own the data
+(`String` rather than `&str`) and move on — this project's data is small.
+
+`Copy` means "cheap to duplicate" (integers, bools, small structs). `Clone` is an explicit `.clone()`. A colour index is
+`Copy`; a canvas is not.
+
+### `async`/`await`, and the runtime we do not have yet
+
+`async fn` returns a *future*: a value describing work, which does nothing until something polls it. That something is a
+runtime, and ours will be tokio, arriving at milestone 2 with `reqwest`. Milestones 0 and 1 are synchronous on purpose;
+the first time you see `.await` it should be next to a network call, where it earns its keep.
+
+### `unsafe`
+
+The homelab's rule, and ours: an `unsafe` block needs a comment saying which invariant it relies on, and a test that fails
+if that invariant breaks. There is no reason for any in this project's own code.
+
+---
+
+## 3. The crates, one line each
+
+Full reasoning is in [`STACK.md`](../STACK.md); this is the reminder version.
+
+| Crate | Milestone | In one line |
+|---|---|---|
+| `serde` + `serde_json` | 0 | Turn structs into the JSONL log and back, without hand-quoting anything |
+| `sha2` | 0 | Canvas and brief hashes, checkable with `shasum -a 256` |
+| `clap` | 0 | One subcommand per verb: `run`, `replay`, `gate`, `snapshot`, `doctor` |
+| `png` | 0 | Indexed-colour PNG out, which *is* our palette indices with a header |
+| `reqwest` (rustls) | 2 | The model call, with deadlines; settled over `ureq` |
+| `rustls` | 2 | TLS in Rust; the point is no OpenSSL in the image |
+| `tracing` | 2 | Process logs with spans — "inside sitting s-42, step 17" |
+| `tokio` | 2 | The runtime the above needs; arrives with the network, not before |
+| `axum` | 3 | Four routes and a note box |
+| `rust-embed` | 3 | The SvelteKit build inside the binary, so the image is one process |
+| `rusqlite` (`bundled`) | 3 | Journals and the queue; SQLite compiled in, settled over `sqlx` |
+
+---
+
+## 4. The build corner that actually bites
+
+**`bundled` means "needs a C compiler at build time", not "needs a C library at run time".** `rusqlite`'s bundled SQLite,
+and the crypto backends under `rustls` (`ring` or `aws-lc-rs`), all contain C or assembly. They compile into the binary, so
+the image needs nothing installed — but the machine doing the compiling needs a C toolchain.
+
+**Cross-compiling is the trap.** A static `aarch64-unknown-linux-musl` build with C in it wants a *cross* C toolchain on
+the laptop, which is a day of `CC_*` environment variables waiting to happen.
+
+**Our way out, already decided:** CI builds each architecture inside its own container with `docker buildx`. The arm64
+build compiles natively in an arm64 build container, so nothing is cross-compiled and no cross toolchain exists. This is
+the same decision as "the box never builds": CI produces the digest, the box pulls it.
+
+---
+
+## 5. Judging a crate, when a new one comes up
+
+1. Could `std` do it? Then use `std`.
+2. Last release, and does it build on current Rust?
+3. Bus factor: one person, or an organisation (`tokio-rs`, `image-rs`, `RustCrypto`)?
+4. How many dependencies does it drag in? `cargo tree -e normal -i <crate>`, and `cargo tree -d` for duplicates.
+5. How much `unsafe`, and any C? (`cargo geiger`, and read the README for "requires a C compiler".)
+6. Licence — permissive only, enforced by `cargo deny`.
+7. Failure modes we care about: timeouts, no silent retries, no panics on malformed input.
+8. Then add the `STACK.md` row **in the same commit** as the `cargo add`. A crate with no row is a crate nobody agreed to.
+
+---
+
+## 6. Commands worth knowing
+
+```bash
+cargo add serde --features derive   # edit Cargo.toml properly, and bump the lock
+cargo tree -d                        # duplicate versions in the tree: usually worth fixing
+cargo tree -e normal -i reqwest      # what pulled this in
+cargo test                           # unit + integration + doc tests
+cargo test -- --nocapture            # see println! output from tests
+cargo fmt --check                    # what CI runs
+cargo clippy -- -D warnings          # what CI runs
+cargo doc --open                     # our own docs, built from /// comments
+cargo deny check                     # licences, advisories, bans
+cargo audit                          # advisories against the lockfile
+cargo llvm-cov --summary-only        # coverage, per module
+cargo expand <path>                  # what the macros actually generated (needs cargo-expand)
+cargo bloat --release                # what is big in the binary (needs cargo-bloat)
+```
+
+---
+
+## 7. What is still open, and what would change our mind
+
+- **`sqlx`** replaces `rusqlite` only if the journal needs something `rusqlite` cannot express. Reopening is a written
+  decision, not a lockfile change.
+- **`ureq`** replaces `reqwest` only if the model call turns out to be strictly one small request at a time.
+- **`thiserror`** would be added the day hand-written `impl From` blocks get repetitive — a row first, then the crate.
+- **`proptest` + `arbitrary`** land with the first parser that reads a file, which is milestone 0's log reader.
