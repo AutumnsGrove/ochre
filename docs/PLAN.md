@@ -118,7 +118,7 @@ running. See [`DEPLOY.md`](DEPLOY.md).
 **Acceptance.**
 
 - It survives a reboot and comes back without help.
-- A hung process is caught and restarted rather than sitting there (the `her-go` watchdog shape).
+- A hung process is caught and restarted rather than sitting there (the watchdog shape described in `DEPLOY.md`).
 - A sitting completes while her laptop is shut and she is asleep.
 - The disk does not grow without bound, and the irreplaceable part — the logs — is backed up.
 

@@ -21,7 +21,7 @@ on her homelab, unattended, cheaply.
 
 ## What this is not
 
-- **Not the game.** The game is [`../rig`](../rig). No game code, no Godot project, no scene files live here.
+- **Not the game.** The game is [Rig](https://github.com/AutumnsGrove/rig). No game code, no Godot project, no scene files live here.
 - **Not a generator.** There is no prompt-to-image button, and adding one is a change of project, not a feature.
 - **Not a place to invent design decisions.** Rig owns the game's design. This tool implements the constraints Rig has
   already recorded, and when it needs a new one it asks rather than assumes.
@@ -47,7 +47,7 @@ not exactly right there, everything after them is built on something that only a
 
 ## Conventions
 
-**Rust.** A single binary plus a small web surface for steering, in the shape of `her-go` on the same box (see
+**Rust.** A single binary plus a small web surface for steering, in the shape of a supervised service on an always-on box (see
 [`docs/DEPLOY.md`](docs/DEPLOY.md)).
 
 **Conventional Commits**, `type(scope): subject`. Lowercase type and scope, present tense, imperative, under 50
