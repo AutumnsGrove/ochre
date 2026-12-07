@@ -41,12 +41,13 @@ quality baseline. A $10–60 sitting is out of budget | Rig D104 | Hers |
 | K23 | **Replay reproduces the canvas and the decisions, not the model** — stated in the log and in the docs rather than implied | Claiming otherwise would be a lie in the artefact | Agent |
 | K24 | **The project is called Ochre.** Not related to what the studio does; she liked the sound of it, and that was enough. It replaced the working title `kiln` | Her words: "i like ochre. its not really related to what is being done, but it sounds nice and thats enough for me." | Hers |
 | K25 | **Many canvas formats, one pixel density.** Formats scale freely — micro up to the full map canvas — but an asset is never rescaled to fit a room, because a second density means assets that cannot sit beside each other | Her instinct was that rooms should scale to very small, small, medium and up to a map; the density distinction is what makes that safe | Hers, split out by Agent |
+| K26 | **The project canvas is 320×180.** This is the camera, the screen and the pixel budget every asset is sized against. It scales to 1920×1080 exactly at 6× | Her call, on the reasoning that it is the low end and that the arithmetic is clean. It closes O1 and makes every format size in `SPEC.md` a real number | Hers |
 
 ## Open
 
 | # | Question | Notes |
 |---|---|---|
-| O1 | **The pixel density**, exactly — and therefore the format sizes | Rig D94 says low; the number is not chosen. 320×180 (Celeste) and 480×270 are the open candidates. This is the one constant that blocks real painting, because it is baked into every row of every brief. The format table in [`SPEC.md`](SPEC.md) § Formats and density is a proposal and moves with it |
+| O1 | ~~**The pixel density**~~ | Settled: **320×180** (K26). What remains is the grid cell — 8 or 16 — which the first real sprite settles |
 | O2 | **The palette** | Rig D92 says one ramp; the colours are not chosen. C1 and C5 need it to be real. See [`palettes/README.md`](../palettes/README.md) |
 | O3 | **Animation** | Frames, directions, and the consistency problem. Deliberately out of scope until the stills work |
 | O4 | **Where her manual placement happens** | The spec assumes the web surface. That surface is milestone 3 and may change shape |

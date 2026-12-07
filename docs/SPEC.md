@@ -76,8 +76,19 @@ resolution reads as a crushed photograph: its detail was authored at the wrong p
 Both reference games work this way. Stardew Valley has exactly one 16-pixel grid and maps of wildly different sizes;
 Celeste has one 320×180 screen. Neither ever rescales an object to fit a room.
 
-**The density number is not chosen yet** (O1). It is a project constant and it is baked into every row of every brief,
-so nothing real is painted until it exists. The formats above are a proposal, not a decision.
+**The project canvas is 320×180 pixels** (K26, decided 2026-12-07). Everything above is sized against it.
+
+What that means concretely:
+
+- It scales to **1920×1080 exactly at 6×**, which is the reason the number was chosen. Integer scaling only, all the way
+  up the monitor ladder.
+- The camera shows 320×180 at a time. A room larger than that scrolls; a room that size is one screen, which is what
+  Celeste does and what makes a screen a checkpoint.
+- A `prop` cart at 24×16 is **7.5% of the screen width**. An `actor` at 16×24 is **5% wide and 13% tall**. A `structure`
+  at 128×96 is **40% wide and 53% tall** — a building that fills the frame, which is right.
+- **The grid cell is still open.** 8 gives 40 cells across, 16 gives 20, and neither divides 180 evenly, which is
+  normal. The format sizes above are all multiples of 8, so an 8-pixel cell is the consistent answer — but it is settled
+  by the first real sprite, not by this paragraph.
 
 ## The loop
 
