@@ -15,7 +15,7 @@ that needs them, and the version is recorded here when it lands, pinned by `Carg
 | `sha2` | 0 | MIT OR Apache-2.0 | Canvas hashes, brief and persona hashes — the evidence in milestone 0's acceptance |
 | `clap` | 0 | MIT OR Apache-2.0 | `run`, `replay`, `gate`, `snapshot`, `doctor`, `serve`. A subcommand per verb is what makes the deploy checklist checkable |
 | `png` | 0 | MIT OR Apache-2.0 | Writing an asset and a preview. Not `image`: it is a decoder zoo with a C option, and this project needs one integer-pixel encoder |
-| `tokio` | 3 | MIT | Async runtime for the HTTP surface. Milestones 0–2 are synchronous and do not pull it in |
+| `tokio` | 2 | MIT | Async runtime for the HTTP surface and the model call. It arrives with `reqwest`, not with the web surface: an async client needs a runtime to run on. Milestones 0–1 stay synchronous, so nothing links it until there is network code to justify it |
 | `axum` | 3 | MIT | `net/http`-equivalent routing for `/healthz`, the log tail and the note box. Small, and the house shape already includes it |
 | `tracing`, `tracing-subscriber` | 2 | MIT | Structured process logs. **Not** the sitting log — that is JSONL on disk and survives the process, which is the whole point of `RULES.md` rule 2 |
 | `rust-embed` | 3 | MIT | The SvelteKit build inside the binary, so the container is one process and the image is one file |
