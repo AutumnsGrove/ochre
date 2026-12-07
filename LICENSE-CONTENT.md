@@ -12,7 +12,7 @@ Suggested attribution: *"Ochre specification by Autumn Brown, licensed CC BY 4.0
 ## What is not covered, and is deliberately left open
 
 **The assets this tool produces are not licensed by this file.** Art, tiles, maps, sprites and anything else generated
-here belong to the game's content licence, which is a decision for [`../rig`](../rig) and has not been made. Rig's own
+here belong to the game's content licence, which is a decision for [Rig](https://github.com/AutumnsGrove/rig) and has not been made. Rig's own
 notes say the same thing about the game itself: the design notes being reusable does not mean the art is.
 
 Two things follow, and neither is settled:
