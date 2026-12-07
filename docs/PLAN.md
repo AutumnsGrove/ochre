@@ -8,6 +8,63 @@ it, attach the log, look at the picture.
 
 ---
 
+## Intake
+
+Filled 2026-12-07, from the homelab's `docs/project-start.md` §4, **before any code**. That sheet's rule is the reason
+this section exists: an unanswered line is a decision made badly at 11pm on deploy day, so every line below is either
+answered or deferred with the milestone that answers it and the question number in [`DECISIONS.md`](DECISIONS.md).
+
+- **Name:** Ochre (K24).
+- **One sentence.** A studio where a cheap model makes game assets for Rig over a long sitting, with tools, a named
+  palette, an append-only log and an arithmetic gate, running unattended on the homelab.
+- **Homelab doc:** `homelab/docs/ochre.md`, written 2026-12-07 with planned status. Meridian issue
+  [#45](https://github.com/AutumnsGrove/Meridian/issues/45).
+- **Port:** **8898**. Verified free on the potato 2026-12-07, recorded in the homelab README port map the same day. Lowest
+  free in the 8891–8999 block.
+- **Backend:** **Rust**, per K6. This is the homelab's first Rust service, so the project sheet's §8 is proved here
+  rather than copied: [`STACK.md`](../STACK.md) is the crate list, and milestone 0's build log corrects the sheet where
+  it turns out to be wrong.
+- **Frontend:** SvelteKit at milestone 3, the steering surface, `adapter-static`, embedded in the binary. Milestones 0–2
+  are a CLI: **no web page, no Node at runtime**.
+- **Data, and which part is irreplaceable:**
+  - sitting logs (JSONL) and journals (SQLite) — `~/Ochre/data/`, **irreplaceable, the artefact**, backed up.
+  - published assets and their manifests — `assets/` in this repo, committed, small.
+  - regenerable: `out/` previews, `sittings/` scratch, and anything under `/models/` or `/big/`. None of it is a backup's
+    business, and all of it is pruned or excluded.
+- **Backup:** its own R2 bucket, **`ochre-backups`** (§8.5 of the sheet — a bucket per project, not a prefix in
+  somebody else's), nightly: JSONL mirrored as files, SQLite through `VACUUM INTO`, 30 days kept, and a restore drilled
+  into an empty directory before milestone 6 counts as finished. **The bucket does not exist yet and an agent does not
+  create it** (O9).
+- **Exposure:** loopback only, `tailscale serve` in front. No Funnel, no public DNS, no accounts. The tailnet is the
+  boundary.
+- **Identity lock:** `Host` allowlist plus `Origin` on every state-changing request — the Sepia shape. **Not** the
+  `Tailscale-User-Login` lock: there is no password or private writing here to protect. Revisit if a spend button ever
+  appears on the page (O7).
+- **Outbound calls:** exactly one, and not before milestone 2 — the model provider (opencode go / DeepSeek v4.1 flash,
+  K7). No metadata service, no telemetry, no third-party font, icon or script at runtime. It is a deliberate, documented
+  exception in the homelab doc, the same way Sepia's is.
+- **Secrets:** the model key, one name, in `~/Ochre/.env` mode `0600`. Never in the repo, an `.env.example` value, a log
+  line, a fixture or a command line. **Autumn places it and proves the local path first**; an agent does not (O8).
+- **Models and providers:** one model per sitting, chosen by her (K7). A single Claude run is the quality baseline before
+  the cheap path is settled.
+- **Irreversible actions in the UI:** `publish` (writes an asset and its manifest), starting a batch (it spends money and
+  runs for hours), and discarding a fork. Each confirms once and each is logged. `undo` is not in this list — it is
+  logged, bounded and replayable by K3 and K16.
+- **Limits, the first table:** the formats in [`SPEC.md`](SPEC.md) — `micro` 8×8 up to a free-size `map`, with the
+  project canvas at 320×180 (K26); `max_steps` per sitting, logged with the sitting; steering queue cap of 3 notes per
+  step; one scratch canvas per sitting in `sittings/`, capped and pruned on a timer (see [`DEPLOY.md`](DEPLOY.md)).
+  Money per sitting is bounded by `max_steps` and gets a real number at milestone 2.
+- **Mockups:** none, deliberately. Milestone 3's surface is designed from her iPad sketch in `briefs/`. An agent does not
+  draw her layout, and rule 9 applies to UI copy as much as to artists' opinions.
+- **Meridian:** tile in `everyday`, build stamp as the vital, actions `restart`, `stop`, `start`, `update`; the watcher
+  unit observed. Whether `stop` should mean "finish this step and exit" is Ochre's call and is written into issue #45.
+- **Post-boot check:** `check_docker_health ochre` and `check_http "Ochre" "http://localhost:8898/healthz"`.
+- **Cloudflare Worker:** no. Nothing is shared outward, and assets leave the box by hand, into Rig.
+- **Licence:** MIT for code (`LICENSE`), CC BY 4.0 for the written spec (`LICENSE-CONTENT.md`). What the *assets* are
+  licensed under is Rig's decision and is still open there.
+
+---
+
 ## 0. The loop, with a painter that is a script
 
 **Deliverable.** A Rust binary that takes a sitting definition and a **scripted painter** — a fake model that emits tool
