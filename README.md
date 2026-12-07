@@ -1,0 +1,56 @@
+# Kiln
+
+A studio where a model makes game assets deliberately, over a long sitting, with tools instead of one prompt.
+
+Working title. **Kiln** because it is a small thing you load with work and fire unattended, and because what comes out
+either survives the gate or cracks. Renaming it is a folder, a remote and this line.
+
+This is **not** the game. The game is [`../rig`](../rig), and nothing here is built inside it. Rig keeps the decisions
+that constrain this tool; this tool makes the artefacts Rig needs.
+
+## What it is
+
+Two rooms, one palette, one log.
+
+- **The sprite room** paints one small thing at a time — a cart, a crate, a shop front, a character, a machine. Pixel
+  by pixel, with a named palette and a hand. Tried first, because it is small enough to get right.
+- **The map room** paints a place — a big canvas, a layout authored by Autumn, a collision mask, layers. Comes after
+  the loop is proven.
+
+And the bridge between them: **a finished sprite can be placed onto a map**, so a cart painted alone in the sprite room
+gets put down in a street in the map room. Two ways of making things, one library of results.
+
+## Why it exists
+
+Rig decided its look on 2026-12-07: **top-down 2D, pre-rendered-era, painted places and simple actors** (Rig D91, D92).
+It also decided the assets cannot be bought and cannot be hand-drawn, and that a one-shot image generation prompt
+produces a plausible picture that is wrong on inspection. So the assets have to be *made*, slowly, by a model with
+tools and a medium — the approach stillwet documented in
+[`../rig/inspiration/stillwet.md`](../rig/inspiration/stillwet.md).
+
+The difference from stillwet is the goal, and it is Autumn's own framing:
+
+> we are not trying to see "how good of art can it make" we are tryign to get it to help us generate assets for our
+> game. kind of a different goal.
+
+So: art is not the output, an *asset* is — something the right size, in the right palette, that reads at a glance, that
+sits beside the other assets, and that can be used in the game without being fixed by hand.
+
+## Status
+
+**Specification only. Nothing is implemented.** The next agent's starting point is [`docs/PLAN.md`](docs/PLAN.md), and
+milestone 0 deliberately contains no model at all.
+
+## The documents
+
+| File | What it is |
+|---|---|
+| [`AGENTS.md`](AGENTS.md) | Read this first. The rules, the boundaries, and where to start |
+| [`RULES.md`](RULES.md) | The standing rules, inherited from Rig |
+| [`docs/SPEC.md`](docs/SPEC.md) | The harness: the loop, the log, undo, the steering queue, the gate |
+| [`docs/ROOMS.md`](docs/ROOMS.md) | The two rooms, their tools, and the placement bridge |
+| [`docs/BRIEF.md`](docs/BRIEF.md) | What Autumn hands over before a sitting |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | What has been settled, and by whom |
+| [`docs/PLAN.md`](docs/PLAN.md) | The order to build it in |
+| [`docs/DEPLOY.md`](docs/DEPLOY.md) | Running it on the homelab |
+| [`personas/`](personas/) | The two artist prefixes |
