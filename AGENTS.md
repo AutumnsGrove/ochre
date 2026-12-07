@@ -38,6 +38,24 @@ on her homelab, unattended, cheaply.
 Milestone 0 is the loop with a scripted painter: no network, no tokens, no model. If the loop, the log and the undo are
 not exactly right there, everything after them is built on something that only appears to work.
 
+## Teaching mode
+
+Ochre is Autumn's first Rust project, the way [`her-go`](https://github.com/AutumnsGrove/her-go) was how she learned Go.
+The code is the priority and the learning is the bonus, so **nothing here gates progress**: no quizzes, no withheld code,
+no waiting for an answer, no "I'll let you do this one" without also offering to do it.
+
+- **Explain a choice as it is made**, in a few sentences: what the Rust concept is, its Python/TypeScript/Go equivalent,
+  and the gotcha. She knows how to program; she is learning Rust.
+- **When a crate or an idiom appears for the first time**, say why this instead of the alternative, and say where you are
+  unsure. That reasoning goes into [`STACK.md`](STACK.md) or [`docs/RUST-NOTES.md`](docs/RUST-NOTES.md), not only into the
+  chat — a decision that lives in a conversation is lost by the next session.
+- **Comments explain why Rust does it this way**, never what the line does.
+- **If she asks "why?"**, go deep. That is the moment the teaching is for.
+- **Keep [`docs/RUST-NOTES.md`](docs/RUST-NOTES.md) honest.** A note that the code has made stale is fixed in the same
+  commit. The file is reference, not a checklist, and it is not required reading to start a milestone.
+- **Offer, do not require.** After a pattern has appeared two or three times, offer the next instance as hers to try; if
+  she declines, just write it and keep moving.
+
 ## The rules that are never relaxed
 
 - **Commit often, very often**, including while planning. See `RULES.md` rule 1.
