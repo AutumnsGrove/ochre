@@ -25,9 +25,9 @@ the one to imitate:
 |---|---|---|
 | `Type=notify` + `WatchdogSec=120` | ping systemd every 30 s | catches a *hang*, not just a crash. A sitting blocked on a socket looks healthy to `is-active` |
 | `Restart=always`, `RestartSec=10` | | one panic should not mean an afternoon offline |
-| `StandardOutput=append:~/kiln/logs/kiln.log` | | `journalctl` shows almost nothing; read the file |
-| `User=autumn`, `WorkingDirectory=/home/autumn/kiln` | not root | a root-run update leaves root-owned files that break the next build |
-| `ExecStart=/home/autumn/kiln/kiln serve --steer` | | one binary, one subcommand, same shape as `her run` |
+| `StandardOutput=append:~/ochre/logs/ochre.log` | | `journalctl` shows almost nothing; read the file |
+| `User=autumn`, `WorkingDirectory=/home/autumn/ochre` | not root | a root-run update leaves root-owned files that break the next build |
+| `ExecStart=/home/autumn/ochre/ochre serve --steer` | | one binary, one subcommand, same shape as `her run` |
 
 **[`Pixelsort`](../../homelab/docs/pixelsort.md)** — images on the box. Two things to take from it: the frontend
 embedded in the binary, and the fact that **the images are the irreplaceable part**, which is why it has a nightly
@@ -56,7 +56,7 @@ it down — do not maintain both.
 
 ## Secrets
 
-- The model key lives at `~/.config/kiln/env`, **mode 600, outside every repo**, the way
+- The model key lives at `~/.config/ochre/env`, **mode 600, outside every repo**, the way
   `~/.config/rig/openrouter.env` does for Rig.
 - The unit reads it via `EnvironmentFile=`. It never appears in the repo, in `.env.example`, in a log line, or in a
   command line.
@@ -97,7 +97,7 @@ sitting whose failure cannot be reproduced.
 For whoever does it, once asked:
 
 - [ ] Port reserved in the homelab's map, and registered on Meridian
-- [ ] `~/.config/kiln/env` present, mode 600, owned by `autumn`
+- [ ] `~/.config/ochre/env` present, mode 600, owned by `autumn`
 - [ ] Systemd unit in place with the watchdog and the log file
 - [ ] `systemctl is-active` **and** a deliberate hang test — kill the process mid-sitting and watch it come back
 - [ ] Reboot the box, confirm it returns without help

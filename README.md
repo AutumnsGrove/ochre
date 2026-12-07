@@ -1,9 +1,11 @@
-# Kiln
+# Ochre
 
 A studio where a model makes game assets deliberately, over a long sitting, with tools instead of one prompt.
 
-Working title. **Kiln** because it is a small thing you load with work and fire unattended, and because what comes out
-either survives the gate or cracks. Renaming it is a folder, a remote and this line.
+**Ochre**, because Autumn liked the sound of it. Her words: *"its not really related to what is being done, but it
+sounds nice and thats enough for me."* It happens to be an earth pigment, which sits well beside a dusk palette and a
+worn industrial valley, but that is a coincidence and not the reason. Recalled 2026-12-07; it replaced the working
+title `kiln`.
 
 This is **not** the game. The game is [`../rig`](../rig), and nothing here is built inside it. Rig keeps the decisions
 that constrain this tool; this tool makes the artefacts Rig needs.
