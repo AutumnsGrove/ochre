@@ -1,0 +1,287 @@
+{
+  "name": "dusk-salvage",
+  "version": 2,
+  "status": "PROPOSAL",
+  "note": "nine ramps grown from the s3 sheet; a colour shared by two ramps appears once",
+  "colours": [
+    {
+      "name": "deep",
+      "hex": "#151A24"
+    },
+    {
+      "name": "shadow",
+      "hex": "#232A38"
+    },
+    {
+      "name": "cool",
+      "hex": "#333D4E"
+    },
+    {
+      "name": "steel",
+      "hex": "#4A5568"
+    },
+    {
+      "name": "steel-lit",
+      "hex": "#6B7688"
+    },
+    {
+      "name": "pale",
+      "hex": "#8C97A6"
+    },
+    {
+      "name": "night",
+      "hex": "#0B0E14"
+    },
+    {
+      "name": "metal_2",
+      "hex": "#1A2130"
+    },
+    {
+      "name": "metal_3",
+      "hex": "#2A3446"
+    },
+    {
+      "name": "metal_4",
+      "hex": "#414E63"
+    },
+    {
+      "name": "metal_5",
+      "hex": "#5F6E86"
+    },
+    {
+      "name": "metal_6",
+      "hex": "#97A3B4"
+    },
+    {
+      "name": "bone",
+      "hex": "#C3CAD3"
+    },
+    {
+      "name": "warm-white",
+      "hex": "#E8E2D6"
+    },
+    {
+      "name": "plaster_6",
+      "hex": "#F7F2E7"
+    },
+    {
+      "name": "wood_1",
+      "hex": "#2A211B"
+    },
+    {
+      "name": "rust-dark",
+      "hex": "#3A2E28"
+    },
+    {
+      "name": "rust",
+      "hex": "#5C4033"
+    },
+    {
+      "name": "rust-lit",
+      "hex": "#8A5A3B"
+    },
+    {
+      "name": "copper",
+      "hex": "#B07C4A"
+    },
+    {
+      "name": "wood_6",
+      "hex": "#DDAE79"
+    },
+    {
+      "name": "oxide",
+      "hex": "#7A4A3A"
+    },
+    {
+      "name": "rust_4",
+      "hex": "#9A5C42"
+    },
+    {
+      "name": "rust_5",
+      "hex": "#B87554"
+    },
+    {
+      "name": "rust_6",
+      "hex": "#D29A6E"
+    },
+    {
+      "name": "ground_4",
+      "hex": "#322A24"
+    },
+    {
+      "name": "ground_5",
+      "hex": "#46382D"
+    },
+    {
+      "name": "ground_6",
+      "hex": "#5E4A39"
+    },
+    {
+      "name": "foliage_1",
+      "hex": "#1C2721"
+    },
+    {
+      "name": "moss",
+      "hex": "#2E3B33"
+    },
+    {
+      "name": "foliage_3",
+      "hex": "#3E5247"
+    },
+    {
+      "name": "foliage_4",
+      "hex": "#546B58"
+    },
+    {
+      "name": "foliage_5",
+      "hex": "#74886F"
+    },
+    {
+      "name": "foliage_6",
+      "hex": "#9AA98B"
+    },
+    {
+      "name": "skin_1",
+      "hex": "#46302A"
+    },
+    {
+      "name": "skin_2",
+      "hex": "#67463A"
+    },
+    {
+      "name": "skin_3",
+      "hex": "#8C5F4C"
+    },
+    {
+      "name": "skin_4",
+      "hex": "#B08168"
+    },
+    {
+      "name": "skin_5",
+      "hex": "#C9A488"
+    },
+    {
+      "name": "skin_6",
+      "hex": "#E2C6AC"
+    },
+    {
+      "name": "light_1",
+      "hex": "#C98F55"
+    },
+    {
+      "name": "amber",
+      "hex": "#D9A35E"
+    },
+    {
+      "name": "light_3",
+      "hex": "#EFC178"
+    },
+    {
+      "name": "light_4",
+      "hex": "#FFE2A8"
+    },
+    {
+      "name": "light_5",
+      "hex": "#FFF3D0"
+    },
+    {
+      "name": "light_6",
+      "hex": "#FFFBF0"
+    }
+  ],
+  "ramps": {
+    "stone": [
+      "deep",
+      "shadow",
+      "cool",
+      "steel",
+      "steel-lit",
+      "pale"
+    ],
+    "metal": [
+      "night",
+      "metal_2",
+      "metal_3",
+      "metal_4",
+      "metal_5",
+      "metal_6"
+    ],
+    "plaster": [
+      "shadow",
+      "steel",
+      "pale",
+      "bone",
+      "warm-white",
+      "plaster_6"
+    ],
+    "wood": [
+      "wood_1",
+      "rust-dark",
+      "rust",
+      "rust-lit",
+      "copper",
+      "wood_6"
+    ],
+    "rust": [
+      "rust-dark",
+      "rust",
+      "oxide",
+      "rust_4",
+      "rust_5",
+      "rust_6"
+    ],
+    "ground": [
+      "night",
+      "deep",
+      "shadow",
+      "ground_4",
+      "ground_5",
+      "ground_6"
+    ],
+    "foliage": [
+      "foliage_1",
+      "moss",
+      "foliage_3",
+      "foliage_4",
+      "foliage_5",
+      "foliage_6"
+    ],
+    "skin": [
+      "skin_1",
+      "skin_2",
+      "skin_3",
+      "skin_4",
+      "skin_5",
+      "skin_6"
+    ],
+    "light": [
+      "light_1",
+      "amber",
+      "light_3",
+      "light_4",
+      "light_5",
+      "light_6"
+    ]
+  },
+  "roles": {
+    "structure": [
+      "stone",
+      "metal",
+      "plaster"
+    ],
+    "warm": [
+      "wood",
+      "rust"
+    ],
+    "surface": [
+      "ground",
+      "foliage"
+    ],
+    "figures": [
+      "skin"
+    ],
+    "light": [
+      "light"
+    ]
+  }
+}
