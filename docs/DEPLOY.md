@@ -4,8 +4,8 @@ How this is meant to run: as a **service on an always-on box at home**, reached 
 work unattended.
 
 This document describes the **shape**, not anybody's infrastructure. Hostnames, addresses, ports and paths are filled in
-from wherever it actually lands. It is also not permission to deploy — deploying is a separate, deliberate act that
-Autumn asks for; see `AGENTS.md` § Boundaries.
+from wherever it actually lands. The reserved values so far are in [`PLAN.md`](PLAN.md) § Intake. It is also not
+permission to deploy — deploying is a separate, deliberate act that Autumn asks for; see `AGENTS.md` § Boundaries.
 
 Her words on why it leaves the laptop at all:
 
@@ -21,43 +21,67 @@ The constraints are storage, uptime and supervision, in that order.
 
 ## The service shape
 
-Copy what already works on the same box rather than inventing a unit file. The properties that matter, whatever the
-framework:
+**Settled 2026-12-07 (K27): a digest-pinned container plus a host-side update watcher**, which is the shape every other
+service on the box already has — Meridian, Harbor, Sepia, Pixelsort. An earlier draft of this file preferred a bare
+systemd binary. It was simpler to describe and worse to operate: it would have been the only service on the box with no
+pinned artefact, no snapshot-before-update and no rollback, and the difference would only show up on the night an
+update went wrong.
+
+The properties that matter, and where they come from:
 
 | Property | Setting | Why |
 |---|---|---|
-| **Watchdog** | `Type=notify`, `WatchdogSec=120`, ping every 30 s | catches a *hang*, not just a crash. A sitting blocked on a socket looks healthy to `is-active` |
-| **Restart** | `Restart=always`, `RestartSec=10` | one panic should not mean an afternoon offline |
-| **Log to a file** | `StandardOutput=append:./logs/ochre.log` | the journal shows almost nothing useful; read the file |
-| **Not root** | `User=autumn`, `WorkingDirectory` set | a root-run update leaves root-owned files that break the next build |
-| **One binary, one subcommand** | `ochre serve --steer` | same shape as everything else on the box |
+| **Image pinned by digest** | `ghcr.io/autumnsgrove/ochre@sha256:…` in `~/Ochre/.env` | `:latest` is a floating tag; a digest is the thing that was scanned and tested |
+| **The box never builds** | no `build:` key in the deployed compose file | a cold build on a small board peaks near the swap ceiling; CI builds, the box pulls |
+| **Restart** | `restart: always` | not `unless-stopped`: a container that has ever been sent a signal counts as manually stopped and would stay down after a reboot |
+| **Health** | the image's own `HEALTHCHECK` runs `ochre doctor --probe` | a distroless image has no shell and no curl, so the binary has to ask itself |
+| **Not root** | `user: "1000:1000"`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges`, tmpfs `/tmp` | a root-run update leaves root-owned files that break the next one, and every writable path has to be a mount |
+| **One binary, one subcommand** | `ochre serve --steer` | the same shape as everything else on the box |
+| **Loopback only** | `127.0.0.1:8898:8080` | see the next section |
 
-A container is the alternative if it ever grows a database and a frontend worth separating. It has not yet, so prefer a
-supervised binary — fewer moving parts to fail at three in the morning.
+Two consequences worth stating plainly, because they are where this differs from a web app:
+
+- **A sitting is not a request.** A container restart is safe between sittings and is *not* something to do mid-sitting:
+  the log would end without a `sitting.end`, and by `RULES.md` rule 3 that is a failed sitting, not a pause. The watcher
+  waits for the sitting to be idle before it recreates the container, bounded, and reports `skipped` if it never is.
+- **The restart is the watchdog.** There is no `Type=notify` here; the container's health check plus `restart: always` is
+  what turns a hang into a restart. That is weaker than a systemd watchdog on a hung socket, so the app has to be honest
+  about liveness: a sitting blocked on a provider call still answers `/healthz`, and a sitting that has gone quiet for
+  longer than its own deadline fails itself and logs it. Milestone 4's overnight batch is the proof of this, not a unit
+  file.
 
 ## The web surface
 
 The steering surface is for **looking and steering**, not for painting. She drags a finished sprite; she does not draw
-in a browser.
+in a browser. It arrives at milestone 3; until then the binary is a CLI and there is no port to publish.
 
-- Listen on **loopback only**, published by a reverse proxy on the private network. The network is the boundary; the app
-  has no login of its own.
-- Take a **reserved port** from whatever map the host keeps, rather than picking one in a config file. An unreserved
-  port becomes a collision in six months.
-- Register it on the host's front door, if it has one, so it is one URL and one status dot like everything else.
+- Listen on **loopback only**, `127.0.0.1:8898` in the container's published port, and let `tailscale serve` put it on
+  the tailnet. **Never `0.0.0.0`**: it claims the interface `serve` also wants, and whichever starts first after a
+  reboot wins.
+- **8898 is reserved and recorded** in the homelab's README port map. A port picked in a config file becomes a collision
+  in six months.
+- Register it on the host's front door (a Meridian tile, a post-boot check), so it is one URL and one status dot like
+  everything else. Issue
+  [#45](https://github.com/AutumnsGrove/Meridian/issues/45) carries the snippets, written at planning time.
+- Refuse a request whose `Host` is not the tailnet name or loopback, and a state-changing request whose `Origin` does
+  not match. `/healthz` is exempt, or the tile and the probe cannot reach it.
 
-## Cross-compiling
+## Building, and the one place it happens
 
-Either build on the box or cross-compile for the box's architecture from the laptop. **Pick one and write it down** — do
-not maintain both, because they will drift and the difference will appear as a bug that only happens in production.
+**CI builds. The box never does.** A GitHub Actions run on `main` produces a multi-arch image
+(`linux/amd64,linux/arm64`), scans it, and moves `:latest` **after** the scan passes; the watcher only ever resolves a
+`sha256` digest. That settles the cross-compiling question this file used to leave open: there is no laptop build and no
+box build to drift apart, because neither is the artefact.
 
-The box is likely `aarch64`; check rather than assume.
+The laptop still builds for development (`cargo run`, `make check`), and that build is never the thing deployed.
 
 ## Secrets
 
-- The model key lives **outside every repo**, in a file with mode 600, read by the unit through `EnvironmentFile=`.
-- It never appears in the repo, in `.env.example`, in a log line, or in a command line (a command line is visible to
-  every process on the box).
+- The model key lives **outside every repo**, in `~/Ochre/.env` with mode `0600`, read by compose as an environment
+  variable.
+- It never appears in the repo, in `.env.example`, in a log line, in a fixture, or in a command line (a command line is
+  visible to every process on the box).
+- `ochre doctor` reports present, empty or missing — never a value.
 - **An agent does not place this key.** Autumn does, and the local path is proven before any credit is spent.
 
 ## Storage, which is the real constraint
@@ -70,12 +94,15 @@ The box is likely `aarch64`; check rather than assume.
 | Rendered previews | medium, and regenerable | `out/`, not backed up |
 | Scratch canvases mid-sitting | **large** | `sittings/`, not backed up, **pruned on a timer** |
 
-Two rules follow:
+Three rules follow:
 
 1. **The system card is not a workspace.** A big map canvas flushed to scratch on a card will wear it and fill it. Cap
    `sittings/` and prune it.
 2. **The logs are the artefact and must be backed up from the first run**, not once it is working. An unbacked-up
    artefact is a thing that exists until it doesn't.
+3. **Backups go to Ochre's own bucket**, `ochre-backups`, created before the first real sitting and never a prefix inside
+   somebody else's. JSONL is mirrored as files; SQLite goes through `VACUUM INTO`, never a copy of a live file. 30 days
+   kept, and a restore drilled into an empty directory before this counts as done.
 
 ## Local development
 
@@ -89,10 +116,18 @@ That is what milestone 0 in [`PLAN.md`](PLAN.md) is protecting.
 
 For whoever does it, once asked:
 
-- [ ] Port reserved on the host, and registered on its front door if there is one
-- [ ] The key file present, mode 600, owned by the right user
-- [ ] Unit in place with the watchdog and the log file
-- [ ] `is-active` **and** a deliberate hang test — kill it mid-sitting and watch it come back
+- [ ] 8898 still free on the host, and the README port map row stops saying "reserved"
+- [ ] `~/Ochre/` with `data/`, `sittings/`, `out/`, `update-signal/`, and a `.env` at mode `0600` holding the pinned
+      digest
+- [ ] The key file present, mode `0600`, owned by the right user
+- [ ] `docker compose up -d` serves `/healthz` on loopback with the two fields and a `version` of `r<count>.<sha>`
+- [ ] `ochre doctor` passes on the box and names each check
+- [ ] A sitting completes with **no network**, and a replay of its log reproduces the canvas hash
+- [ ] The pain test: kill the container mid-sitting, watch it come back, and confirm the interrupted log is readable and
+      says what happened
 - [ ] Reboot the host, confirm it returns without help
+- [ ] The watcher takes a real update end to end, and a deliberately broken image is rolled back with the pinned digest
+      and the snapshot restored — `update-signal/result` valid JSON on both paths
 - [ ] One real sitting completes with the laptop shut
-- [ ] The backup verified by **restoring a log from it**, not by watching a timer fire
+- [ ] `sittings/` pruned by its timer, and the disk flat over a week
+- [ ] The backup verified by **restoring a log and a journal from it**, not by watching a timer fire
