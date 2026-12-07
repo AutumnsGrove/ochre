@@ -49,8 +49,8 @@ not exactly right there, everything after them is built on something that only a
 
 ## Conventions
 
-**Rust.** A single binary plus a small web surface for steering, in the shape of a supervised service on an always-on box (see
-[`docs/DEPLOY.md`](docs/DEPLOY.md)).
+**Rust.** A single binary plus a small web surface for steering, shipped as a digest-pinned container the host supervises
+with its update watcher (K27) — see [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 **Conventional Commits**, `type(scope): subject`. Lowercase type and scope, present tense, imperative, under 50
 characters, no full stop. Commit as `Autumn Brown <autumn@grove.place>`.
