@@ -26,3 +26,7 @@ Thumbs.db
 # they came from. See docs/SPEC.md § "What lives where".
 /models/
 /big/
+
+# A session handoff is written for one reader and deleted after it is
+# read. Untracked on purpose.
+/HANDOFF.md
