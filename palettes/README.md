@@ -10,7 +10,7 @@ stand-in is acceptable, and it is acceptable only because it is recorded.
 
 ## The shape
 
-Nine ramps of six steps, dark to light, about 46 distinct colours because nine anchors are shared between ramps:
+Eleven ramps of six steps, dark to light, 58 distinct colours because eight anchors are shared between ramps:
 
 | Ramp | For |
 |---|---|
@@ -19,8 +19,10 @@ Nine ramps of six steps, dark to light, about 46 distinct colours because nine a
 | `plaster` | painted walls, paper, anything that must read as light |
 | `wood` | planks, crates, a cart |
 | `rust` | corroded metal, brick: warmer and redder than wood |
+| `clay` | earth pigment, canvas, dry ground: the yellow-orange between wood and light |
 | `ground` | dirt, road, mud — what an asset is measured against (C5) |
 | `foliage` | moss, weeds, growth |
+| `verdigris` | oxidised copper, wet stone, the teal side of green |
 | `skin` | the human body; the suit uses `metal` and `rust` |
 | `light` | lamplight and fire, the thing dusk exists to lift |
 

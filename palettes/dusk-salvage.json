@@ -2,7 +2,7 @@
   "name": "dusk-salvage",
   "version": 2,
   "status": "PROPOSAL",
-  "note": "nine ramps grown from the s3 sheet; a colour shared by two ramps appears once",
+  "note": "eleven ramps, grown from the s3 sheet, with green and orange opened up",
   "colours": [
     {
       "name": "deep",
@@ -187,6 +187,54 @@
     {
       "name": "light_6",
       "hex": "#FFFBF0"
+    },
+    {
+      "name": "verdigris_1",
+      "hex": "#14211D"
+    },
+    {
+      "name": "verdigris_2",
+      "hex": "#1E3A33"
+    },
+    {
+      "name": "verdigris_3",
+      "hex": "#2C5248"
+    },
+    {
+      "name": "verdigris_4",
+      "hex": "#3F6E60"
+    },
+    {
+      "name": "verdigris_5",
+      "hex": "#5E8F7E"
+    },
+    {
+      "name": "verdigris_6",
+      "hex": "#8FB3A3"
+    },
+    {
+      "name": "clay_1",
+      "hex": "#33261A"
+    },
+    {
+      "name": "clay_2",
+      "hex": "#52381F"
+    },
+    {
+      "name": "clay_3",
+      "hex": "#7A5527"
+    },
+    {
+      "name": "clay_4",
+      "hex": "#A57B3C"
+    },
+    {
+      "name": "clay_5",
+      "hex": "#CBA05A"
+    },
+    {
+      "name": "clay_6",
+      "hex": "#E8C48C"
     }
   ],
   "ramps": {
@@ -230,6 +278,14 @@
       "rust_5",
       "rust_6"
     ],
+    "clay": [
+      "clay_1",
+      "clay_2",
+      "clay_3",
+      "clay_4",
+      "clay_5",
+      "clay_6"
+    ],
     "ground": [
       "night",
       "deep",
@@ -245,6 +301,14 @@
       "foliage_4",
       "foliage_5",
       "foliage_6"
+    ],
+    "verdigris": [
+      "verdigris_1",
+      "verdigris_2",
+      "verdigris_3",
+      "verdigris_4",
+      "verdigris_5",
+      "verdigris_6"
     ],
     "skin": [
       "skin_1",
@@ -271,11 +335,13 @@
     ],
     "warm": [
       "wood",
-      "rust"
+      "rust",
+      "clay"
     ],
     "surface": [
       "ground",
-      "foliage"
+      "foliage",
+      "verdigris"
     ],
     "figures": [
       "skin"
