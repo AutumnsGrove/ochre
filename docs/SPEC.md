@@ -47,6 +47,38 @@ the order.
 | **Gate** | The checks. Arithmetic. Runs on demand and at the end |
 | **Fork** | A new sitting that begins from an earlier point in another sitting's log |
 
+## Formats and density
+
+Two different things get called "scale", and only one of them is free.
+
+- **Canvas size** — how much world fits in the frame. Unlimited. A bigger canvas is just a bigger room, and nothing
+  breaks.
+- **Pixel density** — how many pixels make a metre. **One number for the whole game.** If a small-format asset and a
+  medium-format asset are drawn at different densities, they can never sit beside each other: a crate is knee-high in
+  one room and waist-high in the next, and no amount of paint fixes it.
+
+So: **many canvas formats, one density.** The studio never rescales an asset to fit a format — it picks the format and
+paints at the project's pixel size.
+
+| Format | Size | For |
+|---|---|---|
+| `micro` | 8×8 | a bolt, a tile mark, an icon |
+| `prop` | 16×16 · 24×16 · 32×32 | crates, carts, tools, small machines |
+| `actor` | 16×24 · 32×40 | Amanda, Seth, NPCs |
+| `structure` | 64×64 · 128×96 · 192×144 | a shopfront, a shed, a wreck |
+| `room` | free, multiples of the grid | a street, a yard, an interior |
+| `map` | free, larger, layered | the valley |
+
+Everything snaps to the density grid. **A map is not higher resolution than a sprite** — it is the same pixel size over
+far more pixels, dense with deliberate things. This is the precise reason a generated image brought down to the game's
+resolution reads as a crushed photograph: its detail was authored at the wrong pixel size and then destroyed.
+
+Both reference games work this way. Stardew Valley has exactly one 16-pixel grid and maps of wildly different sizes;
+Celeste has one 320×180 screen. Neither ever rescales an object to fit a room.
+
+**The density number is not chosen yet** (O1). It is a project constant and it is baked into every row of every brief,
+so nothing real is painted until it exists. The formats above are a proposal, not a decision.
+
 ## The loop
 
 Precise, in the order the steps matter:
@@ -196,11 +228,12 @@ Arithmetic, per `RULES.md` rule 6. Each check has an id, returns numbers, and pa
 | id | Check | Measure |
 |---|---|---|
 | C1 | **Palette conformance** | Count of pixels not in the ramp. Must be 0 |
-| C2 | **Dimensions and scale** | Exact declared size; the integer scale factor available to the game must be ≥ 1 |
+| C2 | **Dimensions and scale** | Exact declared size from its format; the integer scale factor available to the game must be ≥ 1 |
 | C3 | **Thumbnail readability** | Downscale 4×, recompute silhouette hash, compare to the 1:1 hash. Reported as a distance |
 | C4 | **Two-body distinctness** | Amanda and Seth silhouettes, downscaled to game size, must be separable. This is Rig D62, and it is the thesis test |
 | C5 | **Contrast against ground** | Minimum luminance delta between the asset's dominant colours and the ground colours it is declared to sit on |
 | C9 | **Provenance** | A manifest exists with model, date, persona, brief and sitting id |
+| C11 | **Density conformance** | Composited into a lineup beside two known-good assets, the asset's feature scale (median edge-to-edge distance) must fall within tolerance of theirs. Catches the slow drift that makes a library stop looking like one place |
 
 ### Maps only
 
