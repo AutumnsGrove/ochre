@@ -52,6 +52,11 @@ sits beside the other assets, and that can be used in the game without being fix
 **Specification only. Nothing is implemented.** The next agent's starting point is [`docs/PLAN.md`](docs/PLAN.md), and
 milestone 0 deliberately contains no model at all.
 
+The homelab half is settled and written down before any code, which is the only time it is cheap: [`PLAN.md`](docs/PLAN.md)
+§ Intake is filled (Rust, a digest-pinned container behind the existing host watcher, port 8898 reserved, backups to its
+own bucket), [`STACK.md`](STACK.md) is the crate list, and [`docs/DEPLOY.md`](docs/DEPLOY.md) describes the shape it has to
+fit.
+
 ## The documents
 
 | File | What it is |
@@ -62,6 +67,8 @@ milestone 0 deliberately contains no model at all.
 | [`docs/ROOMS.md`](docs/ROOMS.md) | The two rooms, their tools, and the placement bridge |
 | [`docs/BRIEF.md`](docs/BRIEF.md) | What Autumn hands over before a sitting |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | What has been settled, and by whom |
-| [`docs/PLAN.md`](docs/PLAN.md) | The order to build it in |
+| [`docs/PLAN.md`](docs/PLAN.md) | The order to build it in, and the filled homelab intake sheet |
 | [`docs/DEPLOY.md`](docs/DEPLOY.md) | Running it on the homelab |
+| [`STACK.md`](STACK.md) | Every crate, why it is there, and the ones deliberately not chosen |
+| [`SECURITY.md`](SECURITY.md) | How to report a problem privately, and what counts |
 | [`personas/`](personas/) | The two artist prefixes |

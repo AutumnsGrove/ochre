@@ -31,7 +31,9 @@ on her homelab, unattended, cheaply.
 1. Read [`README.md`](README.md), then [`RULES.md`](RULES.md).
 2. Read [`docs/SPEC.md`](docs/SPEC.md) — that is the thing being built.
 3. Read [`docs/ROOMS.md`](docs/ROOMS.md) for the tool surfaces, and [`docs/BRIEF.md`](docs/BRIEF.md) for the inputs.
-4. Work [`docs/PLAN.md`](docs/PLAN.md) from milestone 0. **Do not start with a model.**
+4. Work [`docs/PLAN.md`](docs/PLAN.md) from milestone 0. **Do not start with a model.** The intake sheet at the top of
+   it is already filled — the deploy shape, the port and the backup target are settled there and in [`docs/DECISIONS.md`](docs/DECISIONS.md);
+   do not re-litigate them on deploy day.
 
 Milestone 0 is the loop with a scripted painter: no network, no tokens, no model. If the loop, the log and the undo are
 not exactly right there, everything after them is built on something that only appears to work.
