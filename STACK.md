@@ -19,8 +19,8 @@ that needs them, and the version is recorded here when it lands, pinned by `Carg
 | `axum` | 3 | MIT | `net/http`-equivalent routing for `/healthz`, the log tail and the note box. Small, and the house shape already includes it |
 | `tracing`, `tracing-subscriber` | 2 | MIT | Structured process logs. **Not** the sitting log — that is JSONL on disk and survives the process, which is the whole point of `RULES.md` rule 2 |
 | `rust-embed` | 3 | MIT | The SvelteKit build inside the binary, so the container is one process and the image is one file |
-| `rusqlite` (`bundled`) | 3 | MIT | Journals and the queue. `bundled` compiles SQLite in, so the image needs no C library installed and the arm64 build needs no cross toolchain beyond musl |
-| `reqwest` (`rustls-tls`, no default features) | 2 | MIT OR Apache-2.0 | The model call. `rustls`, never OpenSSL — an OpenSSL build is a libc and a certificate store in the image |
+| `rusqlite` (`bundled`) | 3 | MIT | Journals and the queue. `bundled` compiles SQLite's C source into the binary, so the image needs no system SQLite and no C library at run time. Settled 2026-12-07 over `sqlx`: one writer and a reader pool is the rule, and the boring binding that makes it obvious beats compile-time-checked queries |
+| `reqwest` (`rustls-tls`, no default features) | 2 | MIT OR Apache-2.0 | The model call. `rustls`, never OpenSSL — an OpenSSL build is a libc and a certificate store in the image. Settled 2026-12-07 over `ureq`: streaming responses, connection reuse across the steps of one sitting, and one runtime shared with the milestone 3 surface are worth more than the smaller dependency |
 | `rustls` | 2 | Apache-2.0 OR ISC OR MIT | Comes with the above; listed because "never OpenSSL" is a rule and this is the crate that makes it true |
 
 ## Development only
@@ -36,9 +36,14 @@ that needs them, and the version is recorded here when it lands, pinned by `Carg
 
 ## Not chosen, and why
 
-- **`sqlx`.** Legitimate alternative to `rusqlite`, with compile-time-checked queries. Deferred, not rejected: milestone
-  3 decides once the journal schema exists. Whichever is chosen, there is **one writer** and a reader pool, and no
-  transaction is held across a network call.
+- **`sqlx`.** Async, with queries checked against the real schema at compile time — genuinely nice, and it was offered on
+  2026-12-07. Declined for `rusqlite`: our data layer is one writer connection and a reader pool with no transaction held
+  across a network call, and the synchronous, boring binding makes that rule visible in the code instead of hidden behind
+  an async pool. Reopening it is a written decision, not a lockfile change, and it would start from what `rusqlite` could
+  not express.
+- **`ureq`.** Smaller, blocking, rustls-first, and a legitimate fit for "one POST per step". Declined on 2026-12-07 for
+  `reqwest`: streaming responses, connection reuse across a sitting's steps, and one runtime shared with the milestone 3
+  surface. If the model call ever turns out to be strictly one small request at a time, this is the row to revisit.
 - **`image`.** A general image library for a project that paints integer pixels and writes one PNG. Its decoder surface
   is attack surface we do not read.
 - **`sqlite3` / any C SQLite binding.** `CGO`-equivalent build problems in a static musl image, and `bundled` already
