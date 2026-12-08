@@ -54,13 +54,9 @@ impl Manifest {
     }
 }
 
-/// How many fields C9 requires.
-pub const PROVENANCE_FIELDS: usize = 5;
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
+impl Manifest {
+    /// A complete, valid manifest, for tests in other modules.
     pub(crate) fn sample() -> Manifest {
         Manifest {
             id: "crate-01".into(),
@@ -81,15 +77,23 @@ mod tests {
             checks: vec![],
         }
     }
+}
+
+/// How many fields C9 requires.
+pub const PROVENANCE_FIELDS: usize = 5;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
 
     #[test]
     fn a_complete_manifest_has_nothing_missing() {
-        assert!(sample().missing_provenance().is_empty());
+        assert!(Manifest::sample().missing_provenance().is_empty());
     }
 
     #[test]
     fn each_empty_provenance_field_is_named() {
-        let mut m = sample();
+        let mut m = Manifest::sample();
         m.model = String::new();
         m.brief = "  ".into();
         assert_eq!(m.missing_provenance(), ["model", "brief"]);
@@ -97,7 +101,7 @@ mod tests {
 
     #[test]
     fn it_round_trips_through_json() {
-        let m = sample();
+        let m = Manifest::sample();
         let back: Manifest = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
         assert_eq!(back, m);
     }

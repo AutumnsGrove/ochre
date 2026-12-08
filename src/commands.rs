@@ -99,7 +99,10 @@ pub fn gate(args: &GateArgs) -> Result<bool> {
         }
         None => None,
     };
-    let results = gate::run(&canvas, &palette, layout.as_ref());
+    let results = gate::run(
+        &canvas,
+        &gate::Context::new(&palette).with_layout(layout.as_ref()),
+    );
     let passed = gate::passed(&results);
     print_results(&results);
     println!("passed: {passed}");

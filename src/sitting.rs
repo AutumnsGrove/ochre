@@ -330,7 +330,10 @@ pub fn run<W: Write>(
 
     // The gate always runs once more at the end: a sitting that ends with failing checks is a
     // sitting that failed, however it ended.
-    let results = gate::run(&sitting.canvas, palette, layout);
+    let results = gate::run(
+        &sitting.canvas,
+        &gate::Context::new(palette).with_layout(layout),
+    );
     let passed = gate::passed(&results);
     sitting.log.append(Body::SittingEnd {
         canvas_hash: sitting.canvas.hash(),
@@ -389,7 +392,10 @@ impl<W: Write> Sitting<'_, W> {
     /// do it on demand with `check`; either way it is the same event, so a reader of the log
     /// sees one kind of record however the gate came to run.
     fn check(&mut self, step: u32) -> Result<()> {
-        let results = gate::run(&self.canvas, self.palette, self.layout);
+        let results = gate::run(
+            &self.canvas,
+            &gate::Context::new(self.palette).with_layout(self.layout),
+        );
         self.failing = gate::failures(&results);
         self.log.append(Body::Check {
             step,
