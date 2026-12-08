@@ -208,7 +208,14 @@ pub fn parse(tool: &str, args: &Value) -> Result<Call, Refusal> {
     // `from_value` takes ownership, so this clones the (tiny) args. Cheap, and it keeps the
     // caller's copy intact for the log.
     fn args_of<T: for<'de> Deserialize<'de>>(tool: &str, args: &Value) -> Result<T, Refusal> {
-        serde_json::from_value(args.clone())
+        // A call with no arguments arrives as `null`; read it as `{}` so a missing field is
+        // reported by name rather than as "invalid type: null".
+        let args = if args.is_null() {
+            Value::Object(Default::default())
+        } else {
+            args.clone()
+        };
+        serde_json::from_value(args)
             .map_err(|e| Refusal::BadArgs(format!("`{tool}` arguments: {e}")))
     }
     fn sized(tool: &str, w: u32, h: u32) -> Result<(), Refusal> {
@@ -814,6 +821,17 @@ mod tests {
         );
         assert_eq!(reason("flip", json!({"axis":"diagonal"})), "bad_args");
         assert_eq!(reason("rotate", json!({"deg":45})), "bad_args");
+    }
+
+    #[test]
+    fn a_call_with_no_arguments_names_the_missing_field_instead_of_blaming_null() {
+        let refusal = parse("px", &Value::Null).unwrap_err();
+        assert_eq!(refusal.reason(), "bad_args");
+        assert!(
+            refusal.detail().contains("missing field"),
+            "{}",
+            refusal.detail()
+        );
     }
 
     #[test]

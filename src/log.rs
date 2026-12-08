@@ -75,6 +75,9 @@ pub enum Body {
         palette: PaletteRef,
         canvas: CanvasSpec,
         config: Config,
+        /// The ground the brief says this asset sits on, as ramp or colour names.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        ground: Vec<String>,
         /// Hash of the layout (doors and walkable mask) the sitting was held to, if it had one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         layout: Option<String>,
@@ -104,6 +107,10 @@ pub enum Body {
         tool: String,
         args: Value,
         digest: String,
+        /// Files this read wrote, relative to the sitting's output directory. Only `look`
+        /// has any.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<String>,
     },
     /// The most recent op was reverted. `target` is that op's `seq`.
     #[serde(rename = "undo")]
@@ -206,6 +213,12 @@ impl<W: Write> LogWriter<W> {
         }
         self.recent.push_back(line);
         Ok(seq)
+    }
+
+    /// The `seq` the next event will get. Lets a caller name a file after an event before
+    /// writing the event that mentions it.
+    pub fn next_seq(&self) -> u64 {
+        self.next_seq
     }
 
     /// The last `n` lines written (at most `TAIL`), oldest first.

@@ -6,6 +6,7 @@
 
 use std::collections::VecDeque;
 use std::io::Write;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -20,6 +21,7 @@ use crate::observe;
 use crate::painter::{Painter, RawCall, ScriptStep};
 use crate::palette::Palette;
 use crate::prompt::{self, PromptInput};
+use crate::render;
 use crate::tools::{self, Outcome, Refusal};
 
 /// Written into every log, because K23 says the artefact must not imply more than it delivers.
@@ -64,6 +66,30 @@ pub struct Definition {
     /// Doors and a walkable mask. Without one there is nothing for C6 to measure.
     #[serde(default)]
     pub layout: Option<Layout>,
+    /// What the brief says this asset sits on, as ramp or colour names. `look` draws its frame
+    /// on the first of them.
+    #[serde(default)]
+    pub ground: Vec<String>,
+}
+
+/// What a run needs that is not part of the sitting itself.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    /// Where `look` writes its pictures, in a folder named for the sitting. `None` renders and
+    /// logs them but writes no files, which is what the unit tests want.
+    pub out_dir: Option<PathBuf>,
+}
+
+/// A sitting id becomes a folder name, so it is held to a short, boring alphabet. Otherwise a
+/// script with `"sitting": "../../x"` could write pictures outside the output directory.
+fn check_sitting_id(id: &str) -> Result<()> {
+    let boring = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.';
+    if id.is_empty() || id.len() > 64 || id.starts_with('.') || !id.chars().all(boring) {
+        return Err(Error::Script(format!(
+            "sitting id `{id}` must be 1 to 64 characters of letters, digits, - _ and ., not starting with a dot"
+        )));
+    }
+    Ok(())
 }
 
 /// A scripted sitting file: a definition plus what the scripted painter does at each step.
@@ -122,22 +148,44 @@ struct NoteArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct LookArgs {
+    zoom: Option<u32>,
+}
+
+fn write_png(folder: &Path, name: &str, image: &render::Image) -> Result<()> {
+    let path = folder.join(name);
+    std::fs::write(&path, render::encode_png(image)?)
+        .map_err(|e| Error::io(format!("cannot write {}", path.display()), e))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ReadArgs {
     what: String,
 }
 
+/// Read a tool's arguments into a struct. A call with no arguments at all arrives as JSON
+/// `null`, which a struct cannot be read from even when every field is optional, so it is
+/// treated as `{}`: `look` with nothing means "look with the defaults", and a tool with a
+/// required field says which field is missing instead of "invalid type: null".
 fn parse_args<T: for<'de> Deserialize<'de>>(
     tool: &str,
     args: &Value,
 ) -> std::result::Result<T, Refusal> {
-    serde_json::from_value(args.clone())
-        .map_err(|e| Refusal::BadArgs(format!("`{tool}` arguments: {e}")))
+    let args = if args.is_null() {
+        Value::Object(Default::default())
+    } else {
+        args.clone()
+    };
+    serde_json::from_value(args).map_err(|e| Refusal::BadArgs(format!("`{tool}` arguments: {e}")))
 }
 
 /// The one-step undo record: the most recent op, and the pixels it overwrote.
 type PendingUndo = (u64, Vec<(usize, u8)>);
 
 struct Sitting<'a, W: Write> {
+    options: &'a Options,
+    ground: [u8; 3],
     definition: &'a Definition,
     palette: &'a Palette,
     layout: Option<&'a Layout>,
@@ -160,8 +208,11 @@ pub fn run<W: Write>(
     painter: &mut dyn Painter,
     palette: &Palette,
     log: &mut LogWriter<W>,
+    options: &Options,
 ) -> Result<Finished> {
     let config = &definition.config;
+    check_sitting_id(&definition.sitting)?;
+    let ground = render::ground_colour(palette, &definition.ground)?;
     if config.queue_cap == 0 {
         // Otherwise a note would be accepted and then never consumed.
         return Err(Error::Script("queue_cap must be at least 1".into()));
@@ -176,6 +227,8 @@ pub fn run<W: Write>(
 
     let brief_hash = sha256_hex(&[definition.brief.as_bytes()]);
     let mut sitting = Sitting {
+        options,
+        ground,
         definition,
         palette,
         layout,
@@ -199,6 +252,7 @@ pub fn run<W: Write>(
         },
         canvas: definition.canvas.clone(),
         config: config.clone(),
+        ground: definition.ground.clone(),
         layout: layout.map(Layout::hash),
         reproduces: REPRODUCES.to_string(),
     })?;
@@ -304,6 +358,7 @@ impl<W: Write> Sitting<'_, W> {
                 return Ok(true);
             }
             "undo" => self.undo()?,
+            "look" => self.look(step, &call.args)?,
             "note" => self.note(&call.args)?,
             "read" => self.read(&call.args)?,
             // These three take no arguments, and one that is given some is refused rather than
@@ -350,6 +405,7 @@ impl<W: Write> Sitting<'_, W> {
             tool: tool.to_string(),
             args: args.clone(),
             digest: sha256_hex(&[text.as_bytes()]),
+            images: Vec::new(),
         })?;
         Ok(())
     }
@@ -364,6 +420,62 @@ impl<W: Write> Sitting<'_, W> {
             )?;
         }
         Ok(empty)
+    }
+
+    /// `look`: what the canvas looks like, and what the gate says about it right now.
+    ///
+    /// The gate runs first and is logged as an ordinary `check`, so "the picture plus the current
+    /// failures" is literally what happens and nothing the painter was shown is missing from the
+    /// log. Two pictures come back: a magnified one for checking pixels, and the asset at true
+    /// size on its ground inside the project screen, which is the one that matters.
+    fn look(&mut self, step: u32, args: &Value) -> Result<()> {
+        let requested = match parse_args::<LookArgs>("look", args) {
+            Ok(a) => a.zoom,
+            Err(refusal) => return self.refuse("look", &refusal),
+        };
+        let factor = requested.unwrap_or_else(|| render::default_zoom(&self.canvas));
+        if factor == 0 || factor > render::MAX_ZOOM {
+            let bad = Refusal::BadArgs(format!("`look` zoom must be 1 to {}", render::MAX_ZOOM));
+            return self.refuse("look", &bad);
+        }
+        if render::zoomed_side(&self.canvas, factor).is_none() {
+            let too_big = Refusal::OutOfBounds(format!(
+                "zoom {factor} would make a picture over {} pixels a side; try a smaller zoom",
+                render::MAX_SIDE
+            ));
+            return self.refuse("look", &too_big);
+        }
+
+        self.check(step)?;
+        let zoomed = render::zoom(&self.canvas, self.palette, factor);
+        let framed = render::frame(&self.canvas, self.palette, self.ground);
+
+        // Hash the pixels and the failures, not the PNG bytes: an encoder may compress the same
+        // picture differently from one version to the next, and a replay must not care.
+        let failures = self.failing.join(",");
+        let digest = sha256_hex(&[&zoomed.rgb, &framed.rgb, failures.as_bytes()]);
+
+        // The files are named for the event that mentions them, so the log says where to look.
+        let seq = self.log.next_seq();
+        let names = vec![
+            format!("look-{seq}-zoom.png"),
+            format!("look-{seq}-frame.png"),
+        ];
+        self.log.append(Body::Read {
+            tool: "look".to_string(),
+            args: args.clone(),
+            digest,
+            images: names.clone(),
+        })?;
+
+        if let Some(out) = &self.options.out_dir {
+            let folder = out.join(&self.definition.sitting);
+            std::fs::create_dir_all(&folder)
+                .map_err(|e| Error::io(format!("cannot create {}", folder.display()), e))?;
+            write_png(&folder, &names[0], &zoomed)?;
+            write_png(&folder, &names[1], &framed)?;
+        }
+        Ok(())
     }
 
     fn note(&mut self, args: &Value) -> Result<()> {
@@ -454,6 +566,7 @@ impl<W: Write> Sitting<'_, W> {
                     tool: name.to_string(),
                     args: args.clone(),
                     digest: sha256_hex(&[shown.as_bytes()]),
+                    images: Vec::new(),
                 })?;
                 Ok(())
             }

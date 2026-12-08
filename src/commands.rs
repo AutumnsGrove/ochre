@@ -13,7 +13,7 @@ use crate::log::{self, Clock, LogWriter};
 use crate::painter::ScriptedPainter;
 use crate::palette::Palette;
 use crate::replay;
-use crate::sitting::{self, Script};
+use crate::sitting::{self, Options, Script};
 
 pub struct RunArgs {
     pub script: PathBuf,
@@ -22,6 +22,8 @@ pub struct RunArgs {
     pub canvas_out: Option<PathBuf>,
     /// Use this timestamp for every event instead of the system clock.
     pub fixed_clock: Option<u64>,
+    /// Where `look` writes its pictures. Nothing is written when this is `None`.
+    pub out: Option<PathBuf>,
 }
 
 /// Run a scripted sitting. Returns whether it passed the gate.
@@ -32,7 +34,15 @@ pub fn run(args: &RunArgs) -> Result<bool> {
 
     let mut log = LogWriter::create(&args.log, clock)?;
     let mut painter = ScriptedPainter::new(script.steps);
-    let finished = sitting::run(&script.definition, &mut painter, &palette, &mut log)?;
+    let finished = sitting::run(
+        &script.definition,
+        &mut painter,
+        &palette,
+        &mut log,
+        &Options {
+            out_dir: args.out.clone(),
+        },
+    )?;
 
     if let Some(path) = &args.canvas_out {
         write(path, &finished.canvas.to_json()?, "canvas")?;

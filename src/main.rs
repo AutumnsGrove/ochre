@@ -37,6 +37,9 @@ enum Command {
         /// Stamp every event with this unix time, so two runs write identical logs
         #[arg(long, value_name = "SECONDS")]
         fixed_clock: Option<u64>,
+        /// Where `look` writes its pictures, in a folder named for the sitting
+        #[arg(long, value_name = "DIR", default_value = "out")]
+        out: PathBuf,
     },
     /// Rebuild a canvas from a log alone and check it against what the log recorded
     Replay {
@@ -75,12 +78,14 @@ fn dispatch(command: Command) -> Result<ExitCode> {
             log,
             canvas_out,
             fixed_clock,
+            out,
         } => commands::run(&RunArgs {
             script,
             palette,
             log,
             canvas_out,
             fixed_clock,
+            out: Some(out),
         })
         .map(verdict),
         Command::Replay {
