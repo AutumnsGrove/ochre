@@ -13,5 +13,6 @@ pub mod painter;
 pub mod palette;
 pub mod prompt;
 pub mod replay;
+pub mod shapes;
 pub mod sitting;
 pub mod tools;
