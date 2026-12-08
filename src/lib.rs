@@ -2,13 +2,16 @@
 //!
 //! Milestone 0 is the loop with a painter that is a script: no model, no network.
 
+pub mod assets;
 pub mod canvas;
 pub mod commands;
+pub mod date;
 pub mod error;
 pub mod gate;
 pub mod hash;
 pub mod layout;
 pub mod log;
+pub mod manifest;
 pub mod observe;
 pub mod painter;
 pub mod palette;
