@@ -204,6 +204,13 @@ Reference, not a checklist. Each of these is in `src/` now, so you can read the 
 - **Lints as a to-do list.** With `clippy -D warnings`, an unused function is a build failure. `Canvas::restore` was
   written one commit before anything called it and failed the lint until the undo existed, which is what keeps dead code
   out of the tree.
+- **`Drop` cannot report an error.** The `png` crate's `Writer` writes its closing chunk when it is dropped, but a
+  destructor has nowhere to send a failure, so it does `let _ = …` and moves on. `render::encode_png` calls `finish()`
+  instead, which returns a `Result`. The general shape: when "cleanup" can fail and the failure matters, give it a
+  method you call, and treat the `Drop` as the backstop for when you forgot.
+- **Rust 2024 reserves `#"` and `##`.** A raw string like `r#"…"#` ends at the first `"#`, and in edition 2024 a stray
+  `"##` is a hard error rather than a quiet end. The mask rows in the tests (`"####"`) hit it three times; the fix is
+  more hashes on the outside or an escaped string.
 - **`#[serde(deny_unknown_fields)]`.** On each tool's argument struct, so `{"colour": "rust"}` is refused instead of
   silently dropped. A default that hides a typo would paint a different picture from the one the painter meant.
 
