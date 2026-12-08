@@ -1188,3 +1188,292 @@ fn a_sitting_can_read_the_committed_library_and_finds_both() {
     let (_, empty_log, _) = run_script(&dir, "empty", &script_reading_assets(), true);
     assert_ne!(read_digests(&log, "read"), read_digests(&empty_log, "read"));
 }
+
+// --- stamp: a published sprite onto a bigger canvas ---------------------------------------
+
+fn replay_with(
+    log: &std::path::Path,
+    canvas_out: &std::path::Path,
+    assets: &std::path::Path,
+) -> Ran {
+    ochre(&[
+        "replay",
+        "--log",
+        s(log),
+        "--palette",
+        PALETTE,
+        "--canvas-out",
+        s(canvas_out),
+        "--assets",
+        s(assets),
+    ])
+}
+
+/// A plain 40x24 canvas with the given calls, no asset kind.
+fn wide_sitting(id: &str, calls: &[&str]) -> String {
+    format!(
+        r#"{{"sitting":"{id}","persona":"p","brief":"","canvas":{{"width":40,"height":24}},
+            "steps":[{{"calls":[{}]}}]}}"#,
+        calls.join(",")
+    )
+}
+
+fn stamp_at(x: u32, y: u32, extra: &str) -> String {
+    format!(
+        r#"{{"tool":"stamp","args":{{"src":"crate-01","sx":0,"sy":0,"sw":16,"sh":16,"x":{x},"y":{y}{extra}}}}}"#
+    )
+}
+
+/// A library with the crate in it, made by a real sitting, and that crate's canvas.
+fn library_with_crate(name: &str) -> (std::path::PathBuf, ochre::canvas::Canvas) {
+    let dir = scratch(name);
+    // A crate with its four corners knocked out, as the real one has, so stamping has
+    // transparent pixels to leave alone.
+    let corner =
+        |x: u32, y: u32| format!(r#"{{"tool":"px","args":{{"x":{x},"y":{y},"c":"empty"}}}}"#);
+    let cornered = asset_sitting(
+        "s-maker",
+        "prop",
+        (16, 16),
+        "",
+        &[
+            &rect(0, 0, 16, 16, "rust-dark"),
+            &rect(1, 1, 14, 14, "clay_4"),
+            &corner(0, 0),
+            &corner(15, 0),
+            &corner(0, 15),
+            &corner(15, 15),
+            &publish("crate-01"),
+            DONE,
+        ],
+    );
+    let (made, _, _) = run_script(&dir, "maker", &cornered, true);
+    assert_eq!(made.code, 0, "{}{}", made.stdout, made.stderr);
+    let crate_canvas =
+        ochre::assets::read_canvas(&dir.join("assets/crate-01/crate-01.png")).unwrap();
+    (dir, crate_canvas)
+}
+
+fn canvas_at(path: &std::path::Path) -> ochre::canvas::Canvas {
+    ochre::canvas::Canvas::from_json(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn a_stamp_places_the_published_sprite_and_keeps_its_transparent_corners() {
+    let (dir, krate) = library_with_crate("m1-stamp-place");
+    let text = wide_sitting(
+        "s-stamp",
+        &[&stamp_at(4, 4, ""), &stamp_at(22, 6, ""), DONE],
+    );
+    let (ran, _, canvas_path) = run_script(&dir, "stamp", &text, true);
+    assert_eq!(ran.code, 0, "{}{}", ran.stdout, ran.stderr);
+    let canvas = canvas_at(&canvas_path);
+
+    // Inside the sprite, every pixel is the crate's, at its offset.
+    for (dx, dy) in [(1, 1), (7, 7), (14, 3), (8, 14)] {
+        assert_eq!(
+            canvas.get(4 + dx, 4 + dy),
+            krate.get(dx, dy),
+            "first crate ({dx}, {dy})"
+        );
+        assert_eq!(
+            canvas.get(22 + dx, 6 + dy),
+            krate.get(dx, dy),
+            "second crate ({dx}, {dy})"
+        );
+    }
+    // The crate's corners are transparent, so they stayed empty instead of becoming a box.
+    assert_eq!(krate.get(0, 0), Some(ochre::canvas::EMPTY));
+    assert_eq!(canvas.get(4, 4), Some(ochre::canvas::EMPTY));
+    assert_eq!(
+        canvas.get(0, 0),
+        Some(ochre::canvas::EMPTY),
+        "nothing outside the stamps"
+    );
+}
+
+#[test]
+fn a_flipped_stamp_is_the_mirror_of_the_sprite() {
+    let (dir, krate) = library_with_crate("m1-stamp-flip");
+    let text = wide_sitting(
+        "s-flip",
+        &[
+            &stamp_at(0, 0, r#","flip":"horizontal""#),
+            &stamp_at(20, 0, r#","flip":"vertical""#),
+            DONE,
+        ],
+    );
+    let (_, _, canvas_path) = run_script(&dir, "flip", &text, true);
+    let canvas = canvas_at(&canvas_path);
+    // Left-right mirror: destination column dx holds the sprite's column 15 - dx.
+    for (dx, dy) in [(1, 3), (14, 2), (5, 9)] {
+        assert_eq!(
+            canvas.get(dx, dy),
+            krate.get(15 - dx, dy),
+            "horizontal ({dx}, {dy})"
+        );
+        assert_eq!(
+            canvas.get(20 + dx, dy),
+            krate.get(dx, 15 - dy),
+            "vertical ({dx}, {dy})"
+        );
+    }
+}
+
+#[test]
+fn replay_rebuilds_a_stamped_canvas_from_the_log_and_the_library() {
+    let (dir, krate) = library_with_crate("m1-stamp-replay");
+    let text = wide_sitting(
+        "s-stamp",
+        &[
+            &stamp_at(4, 4, ""),
+            &stamp_at(22, 6, r#","flip":"horizontal""#),
+            DONE,
+        ],
+    );
+    let (ran, log, _) = run_script(&dir, "stamp", &text, true);
+
+    let again = replay_with(&log, &dir.join("r.json"), &dir.join("assets"));
+    assert_eq!(again.code, 0, "{}", again.stderr);
+    assert_eq!(again.field("canvas_hash"), ran.field("canvas_hash"));
+
+    // The log says which source it copied, by hash.
+    let hashes: Vec<String> = ochre::log::read_events(&fs::read_to_string(&log).unwrap())
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| match e.body {
+            Body::Op { tool, source, .. } if tool == "stamp" => source,
+            _ => None,
+        })
+        .collect();
+    assert_eq!(hashes, [krate.hash(), krate.hash()]);
+
+    // Without the library there is nothing to copy from, and replay says so.
+    let alone = replay(&log, &dir.join("r2.json"));
+    assert_eq!(alone.code, 2);
+    assert!(alone.stderr.contains("asset library"), "{}", alone.stderr);
+}
+
+#[test]
+fn replay_refuses_a_library_whose_asset_is_not_the_one_that_was_stamped() {
+    let (dir, _) = library_with_crate("m1-stamp-swapped");
+    let text = wide_sitting("s-stamp", &[&stamp_at(4, 4, ""), DONE]);
+    let (_, log, _) = run_script(&dir, "stamp", &text, true);
+
+    // Another library whose `crate-01` is a different picture.
+    let other = scratch("m1-stamp-swapped-other");
+    let different = asset_sitting(
+        "s-other",
+        "prop",
+        (16, 16),
+        "",
+        &[&rect(0, 0, 16, 16, "moss"), &publish("crate-01"), DONE],
+    );
+    run_script(&other, "other", &different, true);
+
+    let ran = replay_with(&log, &dir.join("r.json"), &other.join("assets"));
+    assert_eq!(ran.code, 2);
+    assert!(ran.stderr.contains("not the same asset"), "{}", ran.stderr);
+}
+
+#[test]
+fn undoing_a_stamp_leaves_the_canvas_as_if_it_never_happened() {
+    let (dir, _) = library_with_crate("m1-stamp-undo");
+    let with = wide_sitting(
+        "s-undo",
+        &[&px(0, 0, "rust"), &stamp_at(4, 4, ""), UNDO, DONE],
+    );
+    let without = wide_sitting("s-undo", &[&px(0, 0, "rust"), DONE]);
+    let (a, log, _) = run_script(&dir, "with", &with, true);
+    let (b, _, _) = run_script(&dir, "without", &without, true);
+    assert_eq!(a.field("canvas_hash"), b.field("canvas_hash"));
+    let again = replay_with(&log, &dir.join("r.json"), &dir.join("assets"));
+    assert_eq!(again.field("canvas_hash"), b.field("canvas_hash"));
+}
+
+#[test]
+fn a_stamp_is_deterministic() {
+    let (dir_a, _) = library_with_crate("m1-stamp-det-a");
+    let (dir_b, _) = library_with_crate("m1-stamp-det-b");
+    let text = wide_sitting(
+        "s-stamp",
+        &[
+            &stamp_at(4, 4, ""),
+            &stamp_at(22, 6, r#","flip":"vertical""#),
+            DONE,
+        ],
+    );
+    let (_, log_a, _) = run_script(&dir_a, "s", &text, true);
+    let (_, log_b, _) = run_script(&dir_b, "s", &text, true);
+    assert_eq!(fs::read(log_a).unwrap(), fs::read(log_b).unwrap());
+}
+
+#[test]
+fn a_stamp_that_cannot_happen_is_refused_and_logged() {
+    let (dir, _) = library_with_crate("m1-stamp-refusals");
+    let text = wide_sitting(
+        "s-refuse",
+        &[
+            // A source that is not in the library.
+            r#"{"tool":"stamp","args":{"src":"ghost","sx":0,"sy":0,"sw":4,"sh":4,"x":0,"y":0}}"#,
+            // A source id that could name a path.
+            r#"{"tool":"stamp","args":{"src":"../x","sx":0,"sy":0,"sw":4,"sh":4,"x":0,"y":0}}"#,
+            // Off the destination, and off the source.
+            &stamp_at(30, 0, ""),
+            r#"{"tool":"stamp","args":{"src":"crate-01","sx":10,"sy":0,"sw":16,"sh":16,"x":0,"y":0}}"#,
+            // Bad arguments.
+            r#"{"tool":"stamp","args":{"src":"crate-01","sx":0,"sy":0,"sw":0,"sh":4,"x":0,"y":0}}"#,
+            DONE,
+        ],
+    );
+    let (ran, log, _) = run_script(&dir, "r", &text, true);
+    assert_eq!(ran.code, 0, "{}{}", ran.stdout, ran.stderr);
+    let reasons: Vec<String> = refusals(&log).into_iter().map(|(_, r)| r).collect();
+    assert_eq!(
+        reasons,
+        [
+            "unknown_asset",
+            "bad_args",
+            "out_of_bounds",
+            "out_of_bounds",
+            "bad_args"
+        ]
+    );
+
+    // Nothing landed.
+    let blank = wide_sitting("s-refuse", &[DONE]);
+    let (b, _, _) = run_script(&dir, "blank", &blank, true);
+    assert_eq!(ran.field("canvas_hash"), b.field("canvas_hash"));
+}
+
+#[test]
+fn a_sprite_from_another_palette_is_refused_because_its_pixels_would_mean_other_colours() {
+    let (dir, _) = library_with_crate("m1-stamp-palette");
+    // Make a second asset whose manifest says it was painted in a different palette.
+    fs::create_dir_all(dir.join("assets/alien-01")).unwrap();
+    fs::copy(
+        dir.join("assets/crate-01/crate-01.png"),
+        dir.join("assets/alien-01/alien-01.png"),
+    )
+    .unwrap();
+    let manifest = fs::read_to_string(dir.join("assets/crate-01/manifest.json"))
+        .unwrap()
+        .replace(
+            "\"palette\": \"dusk-salvage\"",
+            "\"palette\": \"someone-elses\"",
+        );
+    fs::write(dir.join("assets/alien-01/manifest.json"), manifest).unwrap();
+
+    let text = wide_sitting(
+        "s-alien",
+        &[
+            r#"{"tool":"stamp","args":{"src":"alien-01","sx":0,"sy":0,"sw":16,"sh":16,"x":0,"y":0}}"#,
+            DONE,
+        ],
+    );
+    let (_, log, _) = run_script(&dir, "a", &text, true);
+    assert_eq!(
+        refusals(&log),
+        [("stamp".to_string(), "unsupported".to_string())]
+    );
+}
