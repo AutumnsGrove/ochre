@@ -167,13 +167,14 @@ fn undone_ops(events: &[Event]) -> Result<HashSet<u64>> {
     for event in events {
         match &event.body {
             Body::Op { .. } => last_op = Some(event.seq),
-            Body::Undo { target } => {
-                if last_op != Some(*target) || !undone.insert(*target) {
-                    return Err(Error::Replay(format!(
-                        "undo at seq {} targets {target}, which is not the most recent un-undone op",
-                        event.seq
-                    )));
-                }
+            // The guard has a side effect: `insert` runs only when the target is the latest op,
+            // because `||` short-circuits. A guard that fails falls through to `_ => {}`, which is
+            // the legal-undo case.
+            Body::Undo { target } if last_op != Some(*target) || !undone.insert(*target) => {
+                return Err(Error::Replay(format!(
+                    "undo at seq {} targets {target}, which is not the most recent un-undone op",
+                    event.seq
+                )));
             }
             _ => {}
         }
