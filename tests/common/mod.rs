@@ -58,6 +58,7 @@ pub fn run_script(dir: &Path, name: &str, script: &str, fixed: bool) -> (Ran, Pa
     let script_path = dir.join(format!("{name}.script.json"));
     let log = dir.join(format!("{name}.jsonl"));
     let canvas = dir.join(format!("{name}.canvas.json"));
+    let out = dir.join("out");
     fs::write(&script_path, script).unwrap();
     let mut args = vec![
         "run",
@@ -69,6 +70,8 @@ pub fn run_script(dir: &Path, name: &str, script: &str, fixed: bool) -> (Ran, Pa
         s(&log),
         "--canvas-out",
         s(&canvas),
+        "--out",
+        s(&out),
     ];
     if fixed {
         args.extend(["--fixed-clock", "0"]);
@@ -123,4 +126,28 @@ pub fn fixture(name: &str) -> String {
             .join(name),
     )
     .unwrap()
+}
+
+/// Decode a PNG written by the binary into `(width, height, rgb bytes)`.
+pub fn decode_png(path: &Path) -> (u32, u32, Vec<u8>) {
+    let file = fs::File::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut reader = png::Decoder::new(std::io::BufReader::new(file))
+        .read_info()
+        .expect("a PNG the binary wrote should decode");
+    let mut buffer = vec![0; reader.output_buffer_size().expect("a known size")];
+    let info = reader.next_frame(&mut buffer).unwrap();
+    buffer.truncate(info.buffer_size());
+    (info.width, info.height, buffer)
+}
+
+/// The RGB of a palette colour, read from the vendored palette file.
+pub fn rgb_of(colour: &str) -> [u8; 3] {
+    let palette = ochre::palette::Palette::load(std::path::Path::new(PALETTE)).unwrap();
+    let index = palette.index_of(colour).expect("a colour in the palette");
+    palette.colour(index).unwrap().rgb
+}
+
+pub fn pixel_at(rgb: &[u8], width: u32, x: u32, y: u32) -> [u8; 3] {
+    let at = ((y * width + x) * 3) as usize;
+    [rgb[at], rgb[at + 1], rgb[at + 2]]
 }

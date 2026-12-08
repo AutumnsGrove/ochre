@@ -416,3 +416,227 @@ fn probe_numbers_follow_the_palette_and_reading_a_region_is_a_read() {
         ]
     );
 }
+
+// --- look --------------------------------------------------------------------------------
+
+/// A 16x16 sitting that paints two pixels, looks, and ends. `extra` is spliced into the
+/// definition, for `ground`.
+fn looking(extra: &str, look: &str) -> String {
+    format!(
+        r#"{{"sitting":"s-look","persona":"scripted","brief":"x","canvas":{{"width":16,"height":16}}{extra},
+            "steps":[{{"calls":[
+                {{"tool":"px","args":{{"x":0,"y":0,"c":"rust"}}}},
+                {{"tool":"px","args":{{"x":15,"y":15,"c":"rust-lit"}}}},
+                {look},{{"tool":"done"}}]}}]}}"#
+    )
+}
+
+/// The images the log says a `look` wrote, as full paths under the run's `out` directory.
+fn look_images(dir: &std::path::Path, log: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let names = events_of(log)
+        .into_iter()
+        .find_map(|b| match b {
+            Body::Read { tool, images, .. } if tool == "look" => Some(images),
+            _ => None,
+        })
+        .expect("the log has a look");
+    names
+        .iter()
+        .map(|n| dir.join("out").join("s-look").join(n))
+        .collect()
+}
+
+#[test]
+fn look_writes_a_zoom_and_a_true_size_frame_on_the_ground() {
+    let dir = scratch("m1-look");
+    let (ran, log, _) = run_script(&dir, "l", &looking("", r#"{"tool":"look"}"#), true);
+    assert_eq!(ran.code, 0, "{}{}", ran.stdout, ran.stderr);
+
+    let images = look_images(&dir, &log);
+    assert_eq!(images.len(), 2);
+
+    // The zoom: 16x16 at the default 8x, with the painted cell filling its 8x8 square.
+    let (zw, zh, zoom) = decode_png(&images[0]);
+    assert_eq!((zw, zh), (128, 128));
+    assert_eq!(pixel_at(&zoom, zw, 0, 0), rgb_of("rust"));
+    assert_eq!(pixel_at(&zoom, zw, 7, 7), rgb_of("rust"));
+    assert_eq!(pixel_at(&zoom, zw, 127, 127), rgb_of("rust-lit"));
+
+    // The frame: the project screen, the asset at 1:1 in the middle, ground everywhere else.
+    let (fw, fh, frame) = decode_png(&images[1]);
+    assert_eq!((fw, fh), (320, 180));
+    let (left, top) = ((320 - 16) / 2, (180 - 16) / 2);
+    assert_eq!(pixel_at(&frame, fw, left, top), rgb_of("rust"));
+    assert_eq!(
+        pixel_at(&frame, fw, left + 15, top + 15),
+        rgb_of("rust-lit")
+    );
+    let ground = pixel_at(&frame, fw, 0, 0);
+    assert_eq!(pixel_at(&frame, fw, 319, 179), ground);
+    assert_eq!(
+        pixel_at(&frame, fw, left + 1, top),
+        ground,
+        "an empty pixel shows the ground"
+    );
+    let not_ground = frame.chunks(3).filter(|p| *p != ground.as_slice()).count();
+    assert_eq!(
+        not_ground, 2,
+        "at true size the two painted pixels are all there is to see"
+    );
+}
+
+#[test]
+fn look_runs_the_gate_first_and_logs_it_so_nothing_shown_is_missing_from_the_log() {
+    let dir = scratch("m1-look-check");
+    let (_, log, _) = run_script(&dir, "l", &looking("", r#"{"tool":"look"}"#), true);
+    let bodies = events_of(&log);
+    let at = bodies
+        .iter()
+        .position(|b| matches!(b, Body::Read { tool, .. } if tool == "look"))
+        .unwrap();
+    assert!(
+        matches!(bodies[at - 1], Body::Check { step: 1, .. }),
+        "{:?}",
+        bodies[at - 1]
+    );
+}
+
+#[test]
+fn look_changes_nothing_replays_and_is_deterministic() {
+    // Two directories, so each run has its own `out` and the pictures can be compared.
+    let (dir_a, dir_b) = (scratch("m1-look-pure-a"), scratch("m1-look-pure-b"));
+    let with = looking("", r#"{"tool":"look"}"#);
+    let without = looking("", r#"{"tool":"canvas"}"#);
+    let (a, log_a, _) = run_script(&dir_a, "a", &with, true);
+    let (_, log_b, _) = run_script(&dir_b, "b", &with, true);
+    let (plain, _, _) = run_script(&dir_a, "plain", &without, true);
+
+    // Looking is a read: the canvas is what it would have been without it.
+    assert_eq!(a.field("canvas_hash"), plain.field("canvas_hash"));
+    assert_eq!(fs::read(&log_a).unwrap(), fs::read(&log_b).unwrap());
+    assert_eq!(
+        replay(&log_a, &dir_a.join("r.json")).field("canvas_hash"),
+        a.field("canvas_hash")
+    );
+
+    // The same sitting draws the same pictures, byte for byte.
+    let (images_a, images_b) = (look_images(&dir_a, &log_a), look_images(&dir_b, &log_b));
+    for (x, y) in images_a.iter().zip(&images_b) {
+        assert_eq!(
+            fs::read(x).unwrap(),
+            fs::read(y).unwrap(),
+            "{}",
+            x.display()
+        );
+    }
+}
+
+#[test]
+fn zoom_is_the_painters_to_choose_within_limits() {
+    let dir = scratch("m1-look-zoom");
+    let (ran, log, _) = run_script(
+        &dir,
+        "z",
+        &looking("", r#"{"tool":"look","args":{"zoom":2}}"#),
+        true,
+    );
+    assert_eq!(ran.code, 0, "{}{}", ran.stdout, ran.stderr);
+    let (w, h, _) = decode_png(&look_images(&dir, &log)[0]);
+    assert_eq!((w, h), (32, 32));
+
+    for bad in [
+        r#"{"zoom":0}"#,
+        r#"{"zoom":33}"#,
+        r#"{"zoom":-1}"#,
+        r#"{"scale":2}"#,
+    ] {
+        let text = looking("", &format!(r#"{{"tool":"look","args":{bad}}}"#));
+        let (_, log, _) = run_script(&dir, "bad", &text, true);
+        assert_eq!(
+            refusals(&log),
+            [("look".to_string(), "bad_args".to_string())],
+            "{bad}"
+        );
+        let _ = fs::remove_file(&log);
+    }
+}
+
+#[test]
+fn a_zoom_that_would_be_too_large_is_refused_and_the_default_adapts() {
+    let dir = scratch("m1-look-big");
+    let wide = |args: &str| {
+        format!(
+            r#"{{"sitting":"s-look","persona":"p","brief":"","canvas":{{"width":1000,"height":10}},
+                "steps":[{{"calls":[{{"tool":"look","args":{args}}},{{"tool":"done"}}]}}]}}"#
+        )
+    };
+    let (_, log, _) = run_script(&dir, "explicit", &wide(r#"{"zoom":8}"#), true);
+    assert_eq!(
+        refusals(&log),
+        [("look".to_string(), "out_of_bounds".to_string())]
+    );
+
+    let (ran, log, _) = run_script(&dir, "default", &wide("null"), true);
+    assert_eq!(ran.code, 0, "{}{}", ran.stdout, ran.stderr);
+    let (w, _, _) = decode_png(&look_images(&dir, &log)[0]);
+    assert_eq!(w, 4000, "the default dropped to 4x so the picture fits");
+}
+
+#[test]
+fn the_declared_ground_is_the_colour_the_frame_is_drawn_on() {
+    let dir = scratch("m1-look-ground");
+    let on = |ground: &str| {
+        let extra = format!(r#","ground":["{ground}"]"#);
+        let (_, log, _) = run_script(&dir, ground, &looking(&extra, r#"{"tool":"look"}"#), true);
+        let (w, _, frame) = decode_png(&look_images(&dir, &log)[1]);
+        pixel_at(&frame, w, 0, 0)
+    };
+    let (stone, foliage) = (on("stone"), on("foliage"));
+    assert_ne!(stone, foliage);
+    // A ramp gives its middle colour by luminance, which is one of that ramp's own colours.
+    assert!(
+        ["deep", "shadow", "cool", "steel", "steel-lit", "pale"]
+            .iter()
+            .any(|n| rgb_of(n) == stone)
+    );
+}
+
+#[test]
+fn a_ground_the_palette_does_not_have_stops_the_sitting_before_it_starts() {
+    let dir = scratch("m1-look-badground");
+    let (ran, log, _) = run_script(
+        &dir,
+        "g",
+        &looking(r#","ground":["lava"]"#, r#"{"tool":"look"}"#),
+        true,
+    );
+    assert_eq!(ran.code, 2);
+    assert!(ran.stderr.contains("lava"), "{}", ran.stderr);
+    assert!(
+        !log.exists() || fs::read_to_string(&log).unwrap().is_empty(),
+        "nothing was logged"
+    );
+}
+
+#[test]
+fn a_sitting_id_cannot_escape_the_output_directory() {
+    let dir = scratch("m1-look-traversal");
+    // `../../escape` from `<dir>/out/` lands beside `dir`. Clear any leftover so this run is
+    // the only thing that could have put something there.
+    let escaped = dir.parent().unwrap().join("escape");
+    let _ = fs::remove_dir_all(&escaped);
+    for id in ["../../escape", "a/b", ".hidden", "", "has space"] {
+        let text = format!(
+            r#"{{"sitting":"{id}","persona":"p","brief":"","canvas":{{"width":4,"height":4}},
+                "steps":[{{"calls":[{{"tool":"look"}},{{"tool":"done"}}]}}]}}"#
+        );
+        let (ran, _, _) = run_script(&dir, "t", &text, true);
+        assert_eq!(ran.code, 2, "`{id}` should be refused: {}", ran.stdout);
+        assert!(ran.stderr.contains("sitting id"), "{}", ran.stderr);
+        let _ = fs::remove_file(dir.join("t.jsonl"));
+    }
+    assert!(
+        !escaped.exists(),
+        "a sitting id wrote outside the output directory"
+    );
+}
