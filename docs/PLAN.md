@@ -111,6 +111,17 @@ map room. Milestone 0 is done for what it set out to prove.
 **Do not** wire a model yet. If a scripted painter cannot make a crate, a model will not either, and the tools are the
 reason.
 
+**Status, 2026-12-08.** Built, and driven through the binary: every tool in `ROOMS.md` § Room one except `search`;
+`look`; C1, C2, C3, C5 and C9, plus C4 for actors with a counterpart; `publish` and the manifest; and the first two
+assets, [`crate-01`](../assets/crate-01) (16×16) and [`cart-01`](../assets/cart-01) (24×16), each reproducible from its
+script in `scripts/` and checked by a test that regenerates it. A published asset appears in `assets/` with every
+provenance field filled. The palette is `final` because of the crate (K43).
+
+**Not done, and not mine to do:** the crate and the cart pass the gate and look right *to the agent that painted them*,
+which is not the same as recognisable to you. Their first drafts passed the gate and did not read: a dark outline that
+matched the ground, then a wheel whose spokes looked like a face. Your judgement is O14. The limits are proposals from
+two assets (O13, O14), and C4 has only been shown on synthetic bodies, since there is no actor yet.
+
 ---
 
 ## 2. A model, one sitting, one asset

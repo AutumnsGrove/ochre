@@ -49,8 +49,24 @@ sits beside the other assets, and that can be used in the game without being fix
 
 ## Status
 
-**Specification only. Nothing is implemented.** The next agent's starting point is [`docs/PLAN.md`](docs/PLAN.md), and
-milestone 0 deliberately contains no model at all.
+**Milestones 0 and 1 are built.** The loop, the log, replay, one small undo and the gate run with a scripted painter
+and no model, and the sprite room has its tools: painting, `look`, `probe`, `check`, `note`, `read`, `stamp` and
+`publish`. Two assets exist, a [crate](assets/crate-01) and a [cart](assets/cart-01), painted by hand-written
+[scripts](scripts) and passing the gate. There is **no model, no web page and no deployment yet**: the next step is
+milestone 2, in [`docs/PLAN.md`](docs/PLAN.md), which adds one model and one asset.
+
+```
+cargo build
+# a scratch library, because crate-01 is already published in assets/ and a name is taken for good
+ochre run --script scripts/crate-01.json --palette palettes/dusk-salvage.json \
+  --log data/crate.jsonl --assets /tmp/ochre-assets
+ochre replay --log data/crate.jsonl --palette palettes/dusk-salvage.json
+ochre gate --canvas canvas.json --palette palettes/dusk-salvage.json
+cargo test
+```
+
+`run` writes pictures to `out/` and publishes to `assets/` by default (`--out`, `--assets`); both `out/` and `data/` are
+git-ignored. Exit codes: 0 passed, 1 the gate failed, 2 the harness could not do its job.
 
 The homelab half is settled and written down before any code, which is the only time it is cheap: [`PLAN.md`](docs/PLAN.md)
 § Intake is filled (Rust, a digest-pinned container behind the existing host watcher, port 8898 reserved, backups to its
