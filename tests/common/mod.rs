@@ -59,6 +59,7 @@ pub fn run_script(dir: &Path, name: &str, script: &str, fixed: bool) -> (Ran, Pa
     let log = dir.join(format!("{name}.jsonl"));
     let canvas = dir.join(format!("{name}.canvas.json"));
     let out = dir.join("out");
+    let assets = dir.join("assets");
     fs::write(&script_path, script).unwrap();
     let mut args = vec![
         "run",
@@ -72,6 +73,8 @@ pub fn run_script(dir: &Path, name: &str, script: &str, fixed: bool) -> (Ran, Pa
         s(&canvas),
         "--out",
         s(&out),
+        "--assets",
+        s(&assets),
     ];
     if fixed {
         args.extend(["--fixed-clock", "0"]);

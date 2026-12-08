@@ -297,7 +297,7 @@ fn the_journal_is_read_back_and_a_note_is_an_event() {
 }
 
 #[test]
-fn read_answers_for_brief_this_and_log_and_says_no_to_assets_and_nonsense() {
+fn read_answers_for_brief_this_log_and_assets_and_says_no_to_nonsense() {
     let dir = scratch("m1-read");
     let read = |what: &str| format!(r#"{{"tool":"read","args":{{"what":"{what}"}}}}"#);
     let text = script(
@@ -315,11 +315,11 @@ fn read_answers_for_brief_this_and_log_and_says_no_to_assets_and_nonsense() {
     let (ran, log, _) = run_script(&dir, "r", &text, true);
     assert_eq!(ran.code, 0, "{}{}", ran.stdout, ran.stderr);
 
-    assert_eq!(read_digests(&log, "read").len(), 3, "brief, this and log");
+    // brief, this, log and assets all answer; an empty library reads as an empty library.
+    assert_eq!(read_digests(&log, "read").len(), 4);
     assert_eq!(
         refusals(&log),
         [
-            ("read".to_string(), "unsupported".to_string()),
             ("read".to_string(), "bad_args".to_string()),
             ("read".to_string(), "bad_args".to_string()),
         ]
@@ -639,4 +639,431 @@ fn a_sitting_id_cannot_escape_the_output_directory() {
         !escaped.exists(),
         "a sitting id wrote outside the output directory"
     );
+}
+
+// --- publish, the manifest and the asset checks ------------------------------------------
+
+use ochre::manifest::Manifest;
+
+/// An asset sitting: a `kind`, a ground and a brief name, then the calls in one step.
+fn asset_sitting(id: &str, kind: &str, size: (u32, u32), extra: &str, calls: &[&str]) -> String {
+    format!(
+        r#"{{"sitting":"{id}","persona":"sprite-painter","brief":"a thing","brief_id":"valley-01",
+            "canvas":{{"width":{},"height":{}}},"kind":"{kind}","ground":["ground"]{extra},
+            "steps":[{{"calls":[{}]}}]}}"#,
+        size.0,
+        size.1,
+        calls.join(",")
+    )
+}
+
+const CHECK: &str = r#"{"tool":"check"}"#;
+
+fn rect(x: u32, y: u32, w: u32, h: u32, c: &str) -> String {
+    format!(r#"{{"tool":"rect","args":{{"x":{x},"y":{y},"w":{w},"h":{h},"c":"{c}"}}}}"#)
+}
+
+fn publish(name: &str) -> String {
+    format!(r#"{{"tool":"publish","args":{{"name":"{name}"}}}}"#)
+}
+
+/// A 16x16 prop that passes every check: a solid clay body in an outline, on the dark ground.
+fn good_crate(sitting: &str, name: &str) -> String {
+    asset_sitting(
+        sitting,
+        "prop",
+        (16, 16),
+        "",
+        &[
+            &rect(0, 0, 16, 16, "rust-dark"),
+            &rect(1, 1, 14, 14, "clay_4"),
+            &publish(name),
+            DONE,
+        ],
+    )
+}
+
+fn manifest_of(dir: &std::path::Path, id: &str) -> Manifest {
+    let path = dir.join("assets").join(id).join("manifest.json");
+    serde_json::from_str(
+        &fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())),
+    )
+    .unwrap()
+}
+
+fn check_results(log: &std::path::Path) -> Vec<ochre::gate::CheckResult> {
+    events_of(log)
+        .into_iter()
+        .filter_map(|b| match b {
+            Body::Check { results, .. } => Some(results),
+            _ => None,
+        })
+        .next_back()
+        .expect("the log has a check")
+}
+
+#[test]
+fn a_good_asset_publishes_passes_every_check_and_exits_zero() {
+    let dir = scratch("m1-publish-good");
+    let (ran, log, _) = run_script(&dir, "s", &good_crate("s-crate", "crate-01"), true);
+    assert_eq!(ran.code, 0, "{}{}", ran.stdout, ran.stderr);
+    assert!(
+        ran.stdout.contains("C9 provenance: pass (0)"),
+        "{}",
+        ran.stdout
+    );
+    for id in ["C1", "C2", "C3", "C5", "C9"] {
+        assert!(
+            ran.stdout.contains(&format!("{id} ")),
+            "{id} missing from:\n{}",
+            ran.stdout
+        );
+    }
+    assert!(events_of(&log).iter().any(|b| matches!(
+        b,
+        Body::Publish { asset, kind, failures, .. } if asset == "crate-01" && kind == "prop" && failures.is_empty()
+    )));
+    assert_eq!(
+        replay(&log, &dir.join("r.json")).field("canvas_hash"),
+        ran.field("canvas_hash")
+    );
+}
+
+#[test]
+fn the_manifest_says_who_what_when_and_against_which_palette() {
+    let dir = scratch("m1-publish-manifest");
+    let (_, log, _) = run_script(&dir, "s", &good_crate("s-crate", "crate-01"), true);
+    let m = manifest_of(&dir, "crate-01");
+
+    assert_eq!(
+        (m.id.as_str(), m.kind.as_str(), m.w, m.h),
+        ("crate-01", "prop", 16, 16)
+    );
+    assert_eq!(
+        (m.sitting.as_str(), m.persona.as_str()),
+        ("s-crate", "sprite-painter")
+    );
+    assert_eq!(
+        (m.brief.as_str(), m.model.as_str()),
+        ("valley-01", "scripted")
+    );
+    assert_eq!(
+        m.date, "1970-01-01",
+        "a fixed clock of 0 gives the epoch, honestly"
+    );
+    assert_eq!(m.ground, ["ground"]);
+    assert_eq!(m.scale, 11);
+    assert!(m.missing_provenance().is_empty());
+
+    // The palette hash is the one the log recorded, which is the hash of the palette file.
+    let logged = events_of(&log)
+        .into_iter()
+        .find_map(|b| match b {
+            Body::SittingStart { palette, .. } => Some(palette),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!((m.palette.as_str(), m.palette_version), ("dusk-salvage", 2));
+    assert_eq!(m.palette_hash, logged.hash);
+    // The checks are recorded, all of them but C9, which is about this very file.
+    let ids: Vec<&str> = m.checks.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(ids, ["C1", "C2", "C3", "C5"]);
+    assert!(m.checks.iter().all(|c| c.passed));
+}
+
+#[test]
+fn the_published_png_is_the_canvas_as_indexed_pixels() {
+    let dir = scratch("m1-publish-png");
+    let (ran, _, _) = run_script(&dir, "s", &good_crate("s-crate", "crate-01"), true);
+    let png_path = dir.join("assets/crate-01/crate-01.png");
+    let canvas = ochre::assets::read_canvas(&png_path).unwrap();
+    assert_eq!(canvas.hash(), ran.field("canvas_hash"));
+
+    // A real PNG, readable by anything: palette and transparency are in the file.
+    let reader = png::Decoder::new(std::io::BufReader::new(fs::File::open(&png_path).unwrap()))
+        .read_info()
+        .unwrap();
+    assert_eq!(reader.info().color_type, png::ColorType::Indexed);
+    assert_eq!(reader.info().palette.as_ref().unwrap().len(), 256 * 3);
+    assert_eq!(reader.info().trns.as_ref().unwrap()[255], 0);
+}
+
+#[test]
+fn without_publishing_an_asset_sitting_fails_c9() {
+    let dir = scratch("m1-publish-missing");
+    let text = asset_sitting(
+        "s",
+        "prop",
+        (16, 16),
+        "",
+        &[&rect(0, 0, 16, 16, "clay_4"), DONE],
+    );
+    let (ran, log, _) = run_script(&dir, "s", &text, true);
+    assert_eq!(ran.code, 1, "{}", ran.stdout);
+    assert!(
+        ran.stdout.contains("C9 provenance: FAIL (5)"),
+        "{}",
+        ran.stdout
+    );
+    assert!(events_of(&log).iter().any(|b| matches!(
+        b,
+        Body::SittingEnd { passed: false, failures, .. } if failures == &["C9".to_string()]
+    )));
+}
+
+#[test]
+fn a_failing_asset_can_be_published_and_the_manifest_records_why() {
+    let dir = scratch("m1-publish-failing");
+    // Dark paint on a dark ground: it blends in, so C5 fails.
+    let text = asset_sitting(
+        "s",
+        "prop",
+        (16, 16),
+        "",
+        &[&rect(0, 0, 16, 16, "ground_6"), &publish("ghost-01"), DONE],
+    );
+    let (ran, log, _) = run_script(&dir, "s", &text, true);
+    assert_eq!(ran.code, 1);
+
+    let m = manifest_of(&dir, "ghost-01");
+    let c5 = m.checks.iter().find(|c| c.id == "C5").unwrap();
+    assert!(!c5.passed);
+    assert!(c5.detail.contains("ground_6"), "{}", c5.detail);
+    assert!(events_of(&log).iter().any(|b| matches!(
+        b,
+        Body::Publish { failures, .. } if failures == &["C5".to_string()]
+    )));
+
+    // A later sitting can read the library and sees the failure.
+    let reader = script_reading_assets();
+    let (_, log2, _) = run_script(&dir, "reader", &reader, true);
+    assert_eq!(read_digests(&log2, "read").len(), 1);
+}
+
+fn script_reading_assets() -> String {
+    script(
+        "{}",
+        &[&step(&[
+            r#"{"tool":"read","args":{"what":"assets"}}"#,
+            DONE,
+        ])],
+    )
+}
+
+#[test]
+fn read_assets_changes_once_something_is_published() {
+    let dir = scratch("m1-read-assets");
+    let (_, before, _) = run_script(&dir, "before", &script_reading_assets(), true);
+    let (_, _, _) = run_script(&dir, "maker", &good_crate("s-maker", "crate-01"), true);
+    let (_, after, _) = run_script(&dir, "after", &script_reading_assets(), true);
+    assert_ne!(read_digests(&before, "read"), read_digests(&after, "read"));
+}
+
+#[test]
+fn after_publishing_the_canvas_is_fixed_and_the_manifest_stays_true() {
+    let dir = scratch("m1-publish-frozen");
+    let text = asset_sitting(
+        "s",
+        "prop",
+        (16, 16),
+        "",
+        &[
+            &rect(0, 0, 16, 16, "clay_4"),
+            &publish("crate-01"),
+            &px(0, 0, "deep"),
+            &rect(0, 0, 4, 4, "deep"),
+            UNDO,
+            DONE,
+        ],
+    );
+    let (ran, log, _) = run_script(&dir, "s", &text, true);
+    assert_eq!(
+        refusals(&log),
+        [
+            ("px".to_string(), "unsupported".to_string()),
+            ("rect".to_string(), "unsupported".to_string()),
+            ("undo".to_string(), "unsupported".to_string()),
+        ]
+    );
+    // What was published is what the sitting ended with.
+    let published = ochre::assets::read_canvas(&dir.join("assets/crate-01/crate-01.png")).unwrap();
+    assert_eq!(published.hash(), ran.field("canvas_hash"));
+}
+
+#[test]
+fn publish_refuses_what_it_should() {
+    let dir = scratch("m1-publish-refusals");
+    let refused = |name: &str, text: String| {
+        let (ran, log, _) = run_script(&dir, name, &text, true);
+        assert_eq!(ran.code.min(1), ran.code, "{}{}", ran.stdout, ran.stderr);
+        refusals(&log)
+    };
+    let p = |args: &str| format!(r#"{{"tool":"publish","args":{args}}}"#);
+    let make = |calls: &[&str]| asset_sitting("s", "prop", (16, 16), "", calls);
+    let bad = |reason: &str| vec![("publish".to_string(), reason.to_string())];
+
+    assert_eq!(
+        refused(
+            "no-name",
+            make(&[&rect(0, 0, 4, 4, "clay_4"), &p("{}"), DONE])
+        ),
+        bad("bad_args")
+    );
+    assert_eq!(
+        refused("path-name", make(&[&p(r#"{"name":"../x"}"#), DONE])),
+        bad("bad_args")
+    );
+    assert_eq!(
+        refused("extra", make(&[&p(r#"{"name":"a","scale":2}"#), DONE])),
+        bad("bad_args")
+    );
+    assert_eq!(
+        refused(
+            "bad-ground",
+            make(&[&p(r#"{"name":"a","ground":["lava"]}"#), DONE])
+        ),
+        bad("bad_args")
+    );
+    assert_eq!(
+        refused(
+            "empty-ground",
+            make(&[&p(r#"{"name":"a","ground":[]}"#), DONE])
+        ),
+        bad("bad_args")
+    );
+
+    // A sitting that is not making an asset has nothing to publish.
+    let plain = script("{}", &[&step(&[&p(r#"{"name":"a"}"#), DONE])]);
+    assert_eq!(refused("not-an-asset", plain), bad("unsupported"));
+
+    // One sitting, one asset.
+    let twice = make(&[&publish("one"), &publish("two"), DONE]);
+    assert_eq!(refused("twice", twice), bad("unsupported"));
+    assert!(dir.join("assets/one").is_dir() && !dir.join("assets/two").exists());
+    assert!(!dir.parent().unwrap().join("x").exists());
+}
+
+#[test]
+fn a_published_name_is_taken_for_good() {
+    let dir = scratch("m1-publish-taken");
+    run_script(&dir, "first", &good_crate("s-first", "crate-01"), true);
+    let before = fs::read(dir.join("assets/crate-01/crate-01.png")).unwrap();
+
+    let other = asset_sitting(
+        "s-second",
+        "prop",
+        (16, 16),
+        "",
+        &[&rect(0, 0, 16, 16, "moss"), &publish("crate-01"), DONE],
+    );
+    let (_, log, _) = run_script(&dir, "second", &other, true);
+    assert_eq!(
+        refusals(&log),
+        [("publish".to_string(), "exists".to_string())]
+    );
+    assert_eq!(
+        fs::read(dir.join("assets/crate-01/crate-01.png")).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn an_unknown_kind_stops_the_sitting_before_it_starts() {
+    let dir = scratch("m1-publish-kind");
+    let text = asset_sitting("s", "blob", (16, 16), "", &[DONE]);
+    let (ran, _, _) = run_script(&dir, "k", &text, true);
+    assert_eq!(ran.code, 2);
+    assert!(
+        ran.stderr.contains("blob") && ran.stderr.contains("prop"),
+        "{}",
+        ran.stderr
+    );
+}
+
+#[test]
+fn a_size_that_belongs_to_another_format_fails_c2_with_the_reason() {
+    let dir = scratch("m1-publish-c2");
+    let text = asset_sitting(
+        "s",
+        "prop",
+        (16, 24),
+        "",
+        &[&rect(0, 0, 16, 24, "clay_4"), CHECK, DONE],
+    );
+    let (_, log, _) = run_script(&dir, "c2", &text, true);
+    let results = check_results(&log);
+    let c2 = results.iter().find(|r| r.id == "C2").unwrap();
+    assert!(!c2.passed);
+    assert!(
+        c2.detail.contains("16x24 is not a prop size"),
+        "{}",
+        c2.detail
+    );
+}
+
+#[test]
+fn an_actor_is_checked_against_its_counterpart_and_a_clone_fails_c4() {
+    let dir = scratch("m1-publish-c4");
+    let body = |sitting: &str, name: &str, w: u32, extra: &str| {
+        let left = (16 - w) / 2;
+        asset_sitting(
+            sitting,
+            "actor",
+            (16, 24),
+            extra,
+            &[&rect(left, 0, w, 24, "clay_4"), &publish(name), CHECK, DONE],
+        )
+    };
+    let (first, _, _) = run_script(&dir, "a", &body("s-a", "actor-a", 16, ""), true);
+    assert_eq!(first.code, 0, "{}{}", first.stdout, first.stderr);
+
+    // Half as wide: clearly another body.
+    let (_, log, _) = run_script(
+        &dir,
+        "b",
+        &body("s-b", "actor-b", 8, r#","counterpart":"actor-a""#),
+        true,
+    );
+    let c4 = ochre::log::read_events(&fs::read_to_string(&log).unwrap())
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| match e.body {
+            Body::Check { results, .. } => results.into_iter().find(|r| r.id == "C4"),
+            _ => None,
+        })
+        .next_back()
+        .expect("the actor's gate includes C4");
+    assert!(c4.passed, "{} / {}", c4.measured, c4.detail);
+
+    // The same body again: not separable, so it fails the thesis test.
+    let (clone, log, _) = run_script(
+        &dir,
+        "c",
+        &body("s-c", "actor-c", 16, r#","counterpart":"actor-a""#),
+        true,
+    );
+    assert_eq!(clone.code, 1);
+    assert!(
+        clone.stdout.contains("C4 two-body distinctness: FAIL (0)"),
+        "{}",
+        clone.stdout
+    );
+    assert!(events_of(&log).iter().any(|b| matches!(
+        b,
+        Body::SittingEnd { failures, .. } if failures == &["C4".to_string()]
+    )));
+}
+
+#[test]
+fn a_counterpart_that_is_not_in_the_library_stops_the_sitting() {
+    let dir = scratch("m1-publish-nocounterpart");
+    let text = asset_sitting(
+        "s",
+        "actor",
+        (16, 24),
+        r#","counterpart":"nobody""#,
+        &[DONE],
+    );
+    let (ran, _, _) = run_script(&dir, "n", &text, true);
+    assert_eq!(ran.code, 2, "{}", ran.stdout);
 }
