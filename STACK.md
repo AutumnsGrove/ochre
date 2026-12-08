@@ -3,9 +3,9 @@
 Every dependency, and why it is here. **A crate without a row does not get added** — the row is written in the same
 commit that adds it to `Cargo.toml`, and the reason has to be a sentence a person can disagree with.
 
-Nothing has been added yet: this is the planned list for milestones 0–3, written before the first `cargo add` so the
-first one is a decision rather than an accident. Rows marked **planned** are not in `Cargo.toml` until the milestone
-that needs them, and the version is recorded here when it lands, pinned by `Cargo.lock`.
+This is the planned list for milestones 0–3, written before the first `cargo add` so the first one is a decision rather
+than an accident. A crate is not in `Cargo.toml` until the milestone that needs it, and the version is recorded in
+[Landed](#landed) when it arrives, pinned by `Cargo.lock`.
 
 ## Runtime
 
@@ -14,7 +14,7 @@ that needs them, and the version is recorded here when it lands, pinned by `Carg
 | `serde`, `serde_json` | 0 | MIT OR Apache-2.0 | The log is JSON Lines and the manifest is JSON. Both are read back by machines and by her, so the format is the interface |
 | `sha2` | 0 | MIT OR Apache-2.0 | Canvas hashes, brief and persona hashes — the evidence in milestone 0's acceptance |
 | `clap` | 0 | MIT OR Apache-2.0 | `run`, `replay`, `gate`, `snapshot`, `doctor`, `serve`. A subcommand per verb is what makes the deploy checklist checkable |
-| `png` | 0 | MIT OR Apache-2.0 | Writing an asset and a preview. Not `image`: it is a decoder zoo with a C option, and this project needs one integer-pixel encoder |
+| `png` | 1 | MIT OR Apache-2.0 | Writing an asset and a preview. Not `image`: it is a decoder zoo with a C option, and this project needs one integer-pixel encoder |
 | `tokio` | 2 | MIT | Async runtime for the HTTP surface and the model call. It arrives with `reqwest`, not with the web surface: an async client needs a runtime to run on. Milestones 0–1 stay synchronous, so nothing links it until there is network code to justify it |
 | `axum` | 3 | MIT | `net/http`-equivalent routing for `/healthz`, the log tail and the note box. Small, and the house shape already includes it |
 | `tracing`, `tracing-subscriber` | 2 | MIT | Structured process logs. **Not** the sitting log — that is JSONL on disk and survives the process, which is the whole point of `RULES.md` rule 2 |
@@ -22,6 +22,19 @@ that needs them, and the version is recorded here when it lands, pinned by `Carg
 | `rusqlite` (`bundled`) | 3 | MIT | Journals and the queue. `bundled` compiles SQLite's C source into the binary, so the image needs no system SQLite and no C library at run time. Settled 2026-12-07 over `sqlx`: one writer and a reader pool is the rule, and the boring binding that makes it obvious beats compile-time-checked queries |
 | `reqwest` (`rustls-tls`, no default features) | 2 | MIT OR Apache-2.0 | The model call. `rustls`, never OpenSSL — an OpenSSL build is a libc and a certificate store in the image. Settled 2026-12-07 over `ureq`: streaming responses, connection reuse across the steps of one sitting, and one runtime shared with the milestone 3 surface are worth more than the smaller dependency |
 | `rustls` | 2 | Apache-2.0 OR ISC OR MIT | Comes with the above; listed because "never OpenSSL" is a rule and this is the crate that makes it true |
+
+## Landed
+
+| Crate | Version | Date | Note |
+|---|---|---|---|
+| `serde` (`derive`) | 1.0.229 | 2026-12-08 | Milestone 0 |
+| `serde_json` | 1.0.157 | 2026-12-08 | Milestone 0 |
+| `sha2` | 0.11.3 | 2026-12-08 | Milestone 0. The 0.11 digest is an `Array`, not the old `GenericArray`; hex is written by hand in `hash.rs` rather than relying on a formatting impl |
+| `clap` (`derive`) | 4.6.10 | 2026-12-08 | Milestone 0 |
+
+`png` is **not** here yet, though the Runtime table lists it at milestone 0. Milestone 0 never writes an image: the
+canvas snapshot is JSON, and the first thing that needs a PNG is `look` in milestone 1. It lands then, with its row
+already written.
 
 ## Development only
 
