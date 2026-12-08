@@ -1067,3 +1067,119 @@ fn a_counterpart_that_is_not_in_the_library_stops_the_sitting() {
     let (ran, _, _) = run_script(&dir, "n", &text, true);
     assert_eq!(ran.code, 2, "{}", ran.stdout);
 }
+
+// --- the first two assets: a crate and a cart ---------------------------------------------
+
+/// The assets milestone 1 committed, and the scripts that painted them.
+const FIRST_ASSETS: &[&str] = &["crate-01", "cart-01"];
+
+fn in_repo(path: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
+}
+
+#[test]
+fn each_committed_asset_is_exactly_what_its_script_paints() {
+    // The scripts are the evidence of how the assets were made. If a script changes, or the
+    // tools or the palette change what it paints, the committed PNG stops matching and this
+    // says so, instead of the repo quietly holding an asset nobody can reproduce.
+    for id in FIRST_ASSETS {
+        let script = fs::read_to_string(in_repo(&format!("scripts/{id}.json"))).unwrap();
+        let dir = scratch(&format!("m1-reproduce-{id}"));
+        let (ran, _, _) = run_script(&dir, "s", &script, true);
+        assert_eq!(ran.code, 0, "{id}: {}{}", ran.stdout, ran.stderr);
+
+        let made = ochre::assets::read_canvas(&dir.join(format!("assets/{id}/{id}.png"))).unwrap();
+        let committed =
+            ochre::assets::read_canvas(&in_repo(&format!("assets/{id}/{id}.png"))).unwrap();
+        assert_eq!(
+            made.hash(),
+            committed.hash(),
+            "{id}: the committed PNG is not what the script paints"
+        );
+        assert_eq!(made.hash(), ran.field("canvas_hash"));
+    }
+}
+
+#[test]
+fn each_committed_manifest_is_complete_passed_every_check_and_names_its_script() {
+    for id in FIRST_ASSETS {
+        let text = fs::read_to_string(in_repo(&format!("assets/{id}/manifest.json"))).unwrap();
+        let manifest: Manifest = serde_json::from_str(&text).unwrap();
+        let script: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(in_repo(&format!("scripts/{id}.json"))).unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(manifest.id, *id);
+        assert!(
+            manifest.missing_provenance().is_empty(),
+            "{id}: {:?}",
+            manifest.missing_provenance()
+        );
+        assert!(
+            manifest.checks.iter().all(|c| c.passed),
+            "{id}: a recorded check failed"
+        );
+        assert_eq!(
+            manifest.sitting,
+            script["sitting"].as_str().unwrap(),
+            "{id}"
+        );
+        assert_eq!(manifest.persona, "sprite-painter");
+        assert_eq!(manifest.model, "scripted");
+        assert_eq!(manifest.palette, "dusk-salvage");
+
+        // A real date, not the epoch a fixed clock would give.
+        assert!(
+            manifest.date.starts_with("20") && manifest.date.len() == 10,
+            "{id}: {}",
+            manifest.date
+        );
+
+        // The manifest describes the PNG it sits beside.
+        let png = ochre::assets::read_canvas(&in_repo(&format!("assets/{id}/{id}.png"))).unwrap();
+        assert_eq!(
+            (png.width(), png.height()),
+            (manifest.w, manifest.h),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn the_crate_and_the_cart_are_the_sizes_the_plan_asked_for() {
+    let size = |id: &str| {
+        let png = ochre::assets::read_canvas(&in_repo(&format!("assets/{id}/{id}.png"))).unwrap();
+        (png.width(), png.height())
+    };
+    assert_eq!(size("crate-01"), (16, 16));
+    assert_eq!(size("cart-01"), (24, 16));
+}
+
+#[test]
+fn a_sitting_can_read_the_committed_library_and_finds_both() {
+    // `read assets` against the real `assets/`: the digest must differ from an empty library's.
+    let dir = scratch("m1-read-real-library");
+    let script_path = dir.join("s.json");
+    fs::write(&script_path, script_reading_assets()).unwrap();
+    let log = dir.join("l.jsonl");
+    let ran = ochre(&[
+        "run",
+        "--script",
+        s(&script_path),
+        "--palette",
+        PALETTE,
+        "--log",
+        s(&log),
+        "--out",
+        s(&dir.join("out")),
+        "--assets",
+        s(&in_repo("assets")),
+        "--fixed-clock",
+        "0",
+    ]);
+    assert_eq!(ran.code, 0, "{}{}", ran.stdout, ran.stderr);
+
+    let (_, empty_log, _) = run_script(&dir, "empty", &script_reading_assets(), true);
+    assert_ne!(read_digests(&log, "read"), read_digests(&empty_log, "read"));
+}
