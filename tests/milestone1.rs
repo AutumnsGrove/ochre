@@ -763,7 +763,12 @@ fn the_manifest_says_who_what_when_and_against_which_palette() {
             _ => None,
         })
         .unwrap();
-    assert_eq!((m.palette.as_str(), m.palette_version), ("dusk-salvage", 2));
+    // Whatever version the palette file says now; hard-coding it went stale when it became 3.
+    let on_disk = ochre::palette::Palette::load(std::path::Path::new(PALETTE)).unwrap();
+    assert_eq!(
+        (m.palette.as_str(), m.palette_version),
+        ("dusk-salvage", on_disk.version)
+    );
     assert_eq!(m.palette_hash, logged.hash);
     // The checks are recorded, all of them but C9, which is about this very file.
     let ids: Vec<&str> = m.checks.iter().map(|c| c.id.as_str()).collect();
