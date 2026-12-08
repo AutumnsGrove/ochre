@@ -211,6 +211,26 @@ Reference, not a checklist. Each of these is in `src/` now, so you can read the 
 - **Rust 2024 reserves `#"` and `##`.** A raw string like `r#"…"#` ends at the first `"#`, and in edition 2024 a stray
   `"##` is a hard error rather than a quiet end. The mask rows in the tests (`"####"`) hit it three times; the fix is
   more hashes on the outside or an escaped string.
+- **`Result` inside a `Result`.** `Sitting::assets_text` returns `Result<Result<String, Refusal>>`. The outer one is the
+  harness failing (a disk error: stop the sitting); the inner one is the painter asking for something it cannot have (log
+  it and carry on). Go would hand you two different `error` values and a convention; here the type says which is which,
+  and the caller has to decide with a `match` or a `?` on each layer.
+- **`Option<Result<T>>` into `Result<Option<T>>`.** In `replay`, `call.stamp_source().map(|id| load(id)).transpose()?`
+  loads a source only if the call has one, and still lets a failed load propagate with `?`. `transpose` is the swap, and
+  `map(...)` on its own would have left you with an `Option<Result<…>>` you could not `?` through.
+- **`let` chains** (edition 2024): `if let Some(a) = x && a.ok() && let Some(b) = y { … }` reads as one condition instead
+  of three nested `if`s. It is why `sitting.rs` can say "a mutating call, and the asset is published" on one line.
+- **A child module can add methods to its parent's private struct.** `src/sitting/publish.rs` is `impl Sitting { … }`
+  for a struct that is private to `sitting.rs`. A child sees its parent's private items, so the loop stays about the
+  loop and the file-touching code lives beside it. The methods are `pub(super)`, meaning "visible to the parent".
+- **Each file in `tests/` is its own crate.** That is why shared helpers live in `tests/common/mod.rs` (a `mod.rs`
+  folder is not compiled as a test on its own) and why it starts with `#![allow(dead_code)]`: every test crate uses a
+  different part of it, so each sees the rest as unused.
+- **`#[cfg(test)] impl Manifest { fn sample() }`.** An `impl` block can be test-only, so other modules' tests can build a
+  valid `Manifest` without the real code carrying a constructor nobody calls.
+- **`/` truncates toward zero; `div_euclid` rounds down.** For the hue just below red, `-60 / 255` is `0` and
+  `(-60).div_euclid(255)` is `-1`, which wraps to 359. Python's `//` already floors, so this is a place where a
+  Python-trained instinct is right and C's is not.
 - **`#[serde(deny_unknown_fields)]`.** On each tool's argument struct, so `{"colour": "rust"}` is refused instead of
   silently dropped. A default that hides a typo would paint a different picture from the one the painter meant.
 
