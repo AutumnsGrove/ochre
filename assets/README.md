@@ -10,30 +10,49 @@ assets/
     log.jsonl            # optional: the sitting's log, if small and worth keeping
 ```
 
-Marketing them here is how a sprite from the sprite room becomes available to the map room: `compose` and her drag both
+Putting them here is how a sprite from the sprite room becomes available to the map room: `compose` and her drag both
 look in this folder, and a missing manifest is a gate failure (C9).
 
 ## The manifest
 
-Written by `publish`, checked by the gate, and never hand-edited.
+Written by `publish`, checked by the gate, and never hand-edited. This is `assets/crate-01/manifest.json`, with the
+checks list shortened; the real one has every check that applies. `scale` is the largest whole-number magnification at
+which the asset still fits one 320×180 screen. `persona_hash` is not written yet: it arrives when personas are read
+from their files at milestone 2 ([`DECISIONS.md`](../docs/DECISIONS.md) K41).
 
-```jsonc
+```json
 {
-  "id": "cart-01",
+  "id": "crate-01",
   "kind": "prop",
-  "w": 24, "h": 16,
-  "palette": "place-holder",
-  "palette_version": 1,
-  "ground": ["road", "dirt"],       // what it will sit on; C5 measures against this
-  "scale": 4,                        // the integer factor the game will draw it at
-  "sitting": "2026-12-08-a",
+  "w": 16,
+  "h": 16,
+  "palette": "dusk-salvage",
+  "palette_version": 2,
+  "palette_hash": "a0bcef208b46b3b703f9f881ec8211cc9836efcd0bb475490f35553af50b4eae",
+  "ground": [
+    "ground"
+  ],
+  "scale": 11,
+  "sitting": "m1-crate-01",
   "persona": "sprite-painter",
-  "persona_hash": "…",
-  "brief": "valley-01",
-  "brief_hash": "…",
-  "model": "…",
+  "brief": "m1-crate",
+  "brief_hash": "3ba3dd8229a06916e6797d460797f5202cfd751d896fee9c01f50f212c158fb0",
+  "model": "scripted",
   "date": "2026-12-08",
-  "checks": { "C1": true, "C2": true, "C3": 0.04, "C4": true, "C5": 0.31, "C9": true }
+  "checks": [
+    {
+      "id": "C1",
+      "name": "palette conformance",
+      "passed": true,
+      "measured": 0.0
+    },
+    {
+      "id": "C3",
+      "name": "thumbnail readability",
+      "passed": true,
+      "measured": 0.0
+    }
+  ]
 }
 ```
 

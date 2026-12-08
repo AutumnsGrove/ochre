@@ -165,13 +165,18 @@ Append-only JSON Lines. One event per line. Written before the effect is acknowl
 {"seq": 6,  "t": 1796688000, "type": "check","failures": ["C1","C4"], "results": {...}}
 {"seq": 7,  "t": 1796688000, "type": "note", "text": "the cart reads better with one wheel visible"}
 {"seq": 8,  "t": 1796688000, "type": "fork", "from_sitting": "...", "from_seq": 3}
+{"seq": 13, "t": 1796688000, "type": "op",   "tool": "stamp", "args": {"src": "crate-01", ...}, "digest": "...", "source": "<sha of crate-01>"}
+{"seq": 14, "t": 1796688000, "type": "read", "tool": "look", "args": null, "digest": "...", "images": ["look-14-zoom.png", "look-14-frame.png"]}
+{"seq": 15, "t": 1796688000, "type": "publish", "asset": "cart-01", "kind": "prop", "canvas_hash": "...", "failures": []}
 {"seq": 9,  "t": 1796688000, "type": "step",  "step": 4, "prompt_hash": "...", "notes": [7]}
 {"seq": 10, "t": 1796688000, "type": "empty_step", "step": 4, "text": "thinking about the lid"}
 {"seq": 11, "t": 1796688000, "type": "done", "step": 5}
 {"seq": 12, "t": 1796688000, "type": "sitting.end", "canvas_hash": "...", "passed": false, "reason": "done", "steps": 5, "failures": ["C1"]}
 ```
 
-`t` is integer unix seconds (K34). A `step` event opens every step and records what the painter was shown by hash
+`t` is integer unix seconds (K34). A `stamp` op carries `source`, the hash of the published asset it copied from, and
+replay re-reads that asset and refuses a mismatch (K42). A `look` lists the pictures it wrote, named for its own `seq`.
+A `publish` records which checks the asset failed when it was written (K39). A `step` event opens every step and records what the painter was shown by hash
 (`prompt_hash`) and which notes it was given. `sitting.end.reason` is `done`, `max_steps` or `painter_exhausted`. Each
 `op` carries `digest`, the canvas hash right after it, and replay checks it (K36).
 
@@ -264,6 +269,24 @@ Arithmetic, per `RULES.md` rule 6. Each check has an id, returns numbers, and pa
 
 C6, C7 and C10 exist because of the single biggest risk in the map room: a generated map is plausible and wrong, with
 doors that lead nowhere. They are why her layout sketch is a required input rather than a suggestion.
+
+### As built, milestone 1
+
+The checks above are the spec; these are what the code measures, because a spec line like "downscale 4×, compare the
+silhouette" has to become a number before it can pass or fail. Each is a proposal until it has met more assets than a
+crate and a cart ([`DECISIONS.md`](DECISIONS.md) K40, O13, O14).
+
+| id | As built | Limit |
+|---|---|---|
+| C1 | pixels that are neither empty nor a palette colour | 0 |
+| C2 | the size is one the format allows, and fits the 320×180 screen at least once (rooms and maps scroll). The number is the scale factor | allowed size |
+| C3 | the share of the shape's own pixels that vanish when it is shrunk 4×, best of the 16 positions the block grid can fall in | ≤ 0.20 |
+| C4 | Jaccard distance between two actors' 4×-shrunk silhouettes, standing on a common floor. Only for an actor with a declared counterpart | ≥ 0.25 |
+| C5 | the colours covering half the painted pixels, each measured by luminance distance from the ground's *range*; the smallest gap over 255 | ≥ 0.06 |
+| C6 | doors with nothing walkable under them, from a declared layout (K37). The wall half is not built | 0 |
+| C9 | model, date, persona, brief and sitting present in the manifest | all five |
+
+Every failing check says why, in a sentence, next to its number, so a painter can fix the failure rather than the number.
 
 ### How the gate is allowed to change
 

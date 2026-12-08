@@ -50,6 +50,14 @@ palette is for.
 | `publish` | `name`, `ground` | Finishes: names the asset, declares the ground colours it will sit on (needed by C5), writes the manifest | asset id |
 | `done` | `summary` | Ends the sitting. The gate still runs | ok |
 
+### As built
+
+Every tool in the table exists except `search`, which the plan leaves out for now. Where the built tool differs from its
+row ([`DECISIONS.md`](DECISIONS.md) K44): **`canvas`** only reports, because the canvas is declared once by the sitting's
+definition; **`look`** returns a zoom and a true-size frame on the ground (K38); **`stamp`** leaves a source's empty pixels
+alone and cannot yet copy from "the palette sheet" (K42); **`publish`** fixes the canvas, and one sitting makes one asset
+(K39); **`done`** takes no summary yet. `empty` is a colour name that erases a pixel.
+
 ### What the sprite room does not have
 
 - **No brush.** No stroke with width. It is a pixel medium, and a brush is a pixel too large.
