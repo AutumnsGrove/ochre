@@ -180,7 +180,36 @@ cargo bloat --release                # what is big in the binary (needs cargo-bl
 
 ---
 
-## 7. What is still open, and what would change our mind
+## 7. Where each idea showed up in the code (milestone 0)
+
+Reference, not a checklist. Each of these is in `src/` now, so you can read the real thing next to the note.
+
+- **Enums that carry data, and `match`.** `log::Body` is one type with eleven shapes (`Op { tool, args, digest }`,
+  `Undo { target }`, …). It is a TypeScript discriminated union, or a Go interface plus a type switch, except the
+  compiler makes every `match` list *every* variant. Add a twelfth event and each place that forgot it stops compiling,
+  which is the point. `#[serde(tag = "type")]` is what turns that enum into the `{"type":"op", …}` lines of the log.
+- **`Result` and `?` with our own error.** `error::Error` is a hand-written enum; `.map_err(|e| Error::io(…, e))` adds
+  the sentence ("cannot read palette …") before `?` returns it. There is no `thiserror`, by design (section 2).
+- **A generic and a trait object, side by side.** `LogWriter<W: Write>` is *generic*: the compiler writes a copy for
+  `File` and a copy for `Vec<u8>`, so tests log into memory at no run-time cost. `&mut dyn Painter` is a *trait
+  object*: one copy, chosen at run time, exactly Go's interface. The rule of thumb used here: generic when the caller
+  picks one type for the whole run (the output), `dyn` when different implementations must be swappable behind one name
+  (a script today, a model in milestone 2).
+- **`Option::take` and `std::mem::replace`.** Both move a value out of a place and leave something behind. The
+  one-step undo is `pending_undo.take()`: it hands over the record *and* leaves `None`, so a second `undo` finds
+  nothing. In Go that would be a nil-check and an assignment you could forget; here the move is the operation.
+- **`let … else`, and `loop` as an expression.** `let Some(reply) = painter.step(…) else { break "painter_exhausted"; }`
+  reads "unpack it or leave", and `let reason = loop { … break "done"; }` makes the way the sitting ended the value of
+  the loop itself, so there is no mutable `reason` variable to forget to set.
+- **Lints as a to-do list.** With `clippy -D warnings`, an unused function is a build failure. `Canvas::restore` was
+  written one commit before anything called it and failed the lint until the undo existed, which is what keeps dead code
+  out of the tree.
+- **`#[serde(deny_unknown_fields)]`.** On each tool's argument struct, so `{"colour": "rust"}` is refused instead of
+  silently dropped. A default that hides a typo would paint a different picture from the one the painter meant.
+
+---
+
+## 8. What is still open, and what would change our mind
 
 - **`sqlx`** replaces `rusqlite` only if the journal needs something `rusqlite` cannot express. Reopening is a written
   decision, not a lockfile change.
