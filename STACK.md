@@ -31,10 +31,7 @@ than an accident. A crate is not in `Cargo.toml` until the milestone that needs 
 | `serde_json` | 1.0.157 | 2026-12-08 | Milestone 0 |
 | `sha2` | 0.11.3 | 2026-12-08 | Milestone 0. The 0.11 digest is an `Array`, not the old `GenericArray`; hex is written by hand in `hash.rs` rather than relying on a formatting impl |
 | `clap` (`derive`) | 4.6.10 | 2026-12-08 | Milestone 0 |
-
-`png` is **not** here yet, though the Runtime table lists it at milestone 0. Milestone 0 never writes an image: the
-canvas snapshot is JSON, and the first thing that needs a PNG is `look` in milestone 1. It lands then, with its row
-already written.
+| `png` | 0.18.1 | 2026-12-08 | Milestone 1. Writes the two pictures `look` returns. Its API was read from the unpacked crate source, because Context7 indexes only the `image` crate, which this file declines. `Writer::finish` is used rather than a drop, since a dropped `Writer` swallows a failed final write. MIT OR Apache-2.0, pulls in `simd-adler32` and `zlib-rs` and no C |
 
 ## Development only
 
