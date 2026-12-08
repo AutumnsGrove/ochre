@@ -3,6 +3,7 @@
 //! Milestone 0 is the loop with a painter that is a script: no model, no network.
 
 pub mod canvas;
+pub mod commands;
 pub mod error;
 pub mod gate;
 pub mod hash;

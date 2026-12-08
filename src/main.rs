@@ -1,1 +1,107 @@
-fn main() {}
+//! The `ochre` binary. Thin on purpose: parse arguments, call a function, map the result to an
+//! exit code. Nothing outside this file calls `process::exit`.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+
+use ochre::commands::{self, GateArgs, ReplayArgs, RunArgs};
+use ochre::error::Result;
+
+#[derive(Parser)]
+#[command(
+    version,
+    about = "A studio that makes game assets with a palette, a log and a gate"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run a scripted sitting and write its log. Exits 1 if the gate fails.
+    Run {
+        /// The sitting script (JSON)
+        #[arg(long)]
+        script: PathBuf,
+        #[arg(long)]
+        palette: PathBuf,
+        /// Where to write the log. Must not already exist.
+        #[arg(long)]
+        log: PathBuf,
+        /// Also write the final canvas here, as JSON
+        #[arg(long)]
+        canvas_out: Option<PathBuf>,
+        /// Stamp every event with this unix time, so two runs write identical logs
+        #[arg(long, value_name = "SECONDS")]
+        fixed_clock: Option<u64>,
+    },
+    /// Rebuild a canvas from a log alone and check it against what the log recorded
+    Replay {
+        #[arg(long)]
+        log: PathBuf,
+        #[arg(long)]
+        palette: PathBuf,
+        #[arg(long)]
+        canvas_out: Option<PathBuf>,
+    },
+    /// Run the gate on a canvas file. Exits 1 if any check fails.
+    Gate {
+        #[arg(long)]
+        canvas: PathBuf,
+        #[arg(long)]
+        palette: PathBuf,
+    },
+}
+
+/// Exit codes: 0 ok, 1 the gate failed, 2 the harness itself could not do its job.
+fn dispatch(command: Command) -> Result<ExitCode> {
+    let verdict = |passed: bool| {
+        if passed {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::from(1)
+        }
+    };
+    match command {
+        Command::Run {
+            script,
+            palette,
+            log,
+            canvas_out,
+            fixed_clock,
+        } => commands::run(&RunArgs {
+            script,
+            palette,
+            log,
+            canvas_out,
+            fixed_clock,
+        })
+        .map(verdict),
+        Command::Replay {
+            log,
+            palette,
+            canvas_out,
+        } => commands::replay(&ReplayArgs {
+            log,
+            palette,
+            canvas_out,
+        })
+        .map(|()| ExitCode::SUCCESS),
+        Command::Gate { canvas, palette } => {
+            commands::gate(&GateArgs { canvas, palette }).map(verdict)
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    match dispatch(Cli::parse().command) {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("ochre: {error}");
+            ExitCode::from(2)
+        }
+    }
+}

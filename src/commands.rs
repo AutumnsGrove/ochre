@@ -1,0 +1,103 @@
+//! What each subcommand does. `main` parses arguments and calls one of these.
+//!
+//! Output is plain `key: value` lines on stdout so a person can read it and a test can grep it.
+//! Errors are returned, never printed here: `main` is the one place that prints them.
+
+use std::path::{Path, PathBuf};
+
+use crate::canvas::Canvas;
+use crate::error::{Error, Result};
+use crate::gate::{self, CheckResult};
+use crate::log::{self, Clock, LogWriter};
+use crate::painter::ScriptedPainter;
+use crate::palette::Palette;
+use crate::replay;
+use crate::sitting::{self, Script};
+
+pub struct RunArgs {
+    pub script: PathBuf,
+    pub palette: PathBuf,
+    pub log: PathBuf,
+    pub canvas_out: Option<PathBuf>,
+    /// Use this timestamp for every event instead of the system clock.
+    pub fixed_clock: Option<u64>,
+}
+
+/// Run a scripted sitting. Returns whether it passed the gate.
+pub fn run(args: &RunArgs) -> Result<bool> {
+    let script = Script::from_json(&read(&args.script, "script")?)?;
+    let palette = Palette::load(&args.palette)?;
+    let clock = args.fixed_clock.map_or(Clock::System, Clock::Fixed);
+
+    let mut log = LogWriter::create(&args.log, clock)?;
+    let mut painter = ScriptedPainter::new(script.steps);
+    let finished = sitting::run(&script.definition, &mut painter, &palette, &mut log)?;
+
+    if let Some(path) = &args.canvas_out {
+        write(path, &finished.canvas.to_json()?, "canvas")?;
+    }
+
+    println!("sitting: {}", script.definition.sitting);
+    println!("ended: {}", finished.reason);
+    println!("steps: {}", finished.steps);
+    println!("canvas_hash: {}", finished.canvas.hash());
+    print_results(&finished.results);
+    println!("passed: {}", finished.passed);
+    Ok(finished.passed)
+}
+
+pub struct ReplayArgs {
+    pub log: PathBuf,
+    pub palette: PathBuf,
+    pub canvas_out: Option<PathBuf>,
+}
+
+/// Rebuild a canvas from a log alone and check it against what the log recorded.
+pub fn replay(args: &ReplayArgs) -> Result<()> {
+    let events = log::read_events(&read(&args.log, "log")?)?;
+    let palette = Palette::load(&args.palette)?;
+    let replayed = replay::replay(&events, &palette)?;
+
+    if let Some(path) = &args.canvas_out {
+        write(path, &replayed.canvas.to_json()?, "canvas")?;
+    }
+
+    println!("canvas_hash: {}", replayed.hash);
+    println!("ops_applied: {}", replayed.ops_applied);
+    println!("ops_undone: {}", replayed.ops_undone);
+    println!("complete: {}", replayed.complete);
+    Ok(())
+}
+
+pub struct GateArgs {
+    pub canvas: PathBuf,
+    pub palette: PathBuf,
+}
+
+/// Run the gate on a canvas file. Returns whether every check passed.
+pub fn gate(args: &GateArgs) -> Result<bool> {
+    let canvas = Canvas::from_json(&read(&args.canvas, "canvas")?)?;
+    let palette = Palette::load(&args.palette)?;
+    let results = gate::run(&canvas, &palette);
+    let passed = gate::passed(&results);
+    print_results(&results);
+    println!("passed: {passed}");
+    Ok(passed)
+}
+
+fn print_results(results: &[CheckResult]) {
+    for r in results {
+        let verdict = if r.passed { "pass" } else { "FAIL" };
+        println!("{} {}: {verdict} ({})", r.id, r.name, r.measured);
+    }
+}
+
+fn read(path: &Path, what: &str) -> Result<String> {
+    std::fs::read_to_string(path)
+        .map_err(|e| Error::io(format!("cannot read {what} {}", path.display()), e))
+}
+
+fn write(path: &Path, text: &str, what: &str) -> Result<()> {
+    std::fs::write(path, text)
+        .map_err(|e| Error::io(format!("cannot write {what} {}", path.display()), e))
+}
