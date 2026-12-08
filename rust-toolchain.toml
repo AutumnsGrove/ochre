@@ -1,0 +1,5 @@
+# A pinned compiler, so `-D warnings` only goes red when someone moves this line. Bump it on purpose,
+# with `make check` in the same commit; a moving `stable` is how clippy 1.100 broke the build unannounced.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
