@@ -1,15 +1,25 @@
-//! The tool surface for milestone 0: `px`, `rect` and `probe`.
+//! The sprite room's painting tools, and `probe`.
 //!
 //! A painter hands us a tool name and untyped JSON. `parse` turns that into a typed `Call` or a
 //! `Refusal`; `apply` runs a `Call` against the canvas. Nothing here decides anything for the
-//! painter (rule 4): `rect` fills exactly the rectangle it was given and `px` sets exactly one
-//! pixel. `undo` and `done` are not here because they are about the sitting, not the canvas.
+//! painter (rule 4): every tool covers exactly the cells it was asked to and nothing else, and
+//! none of them picks a colour, smooths an edge or tidies up. `undo`, `done` and the other
+//! tools that are about the sitting rather than the canvas are handled by the loop.
 
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::canvas::{Canvas, EMPTY};
 use crate::palette::Palette;
+use crate::shapes;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    /// Mirror left to right.
+    Horizontal,
+    /// Mirror top to bottom.
+    Vertical,
+}
 
 /// A tool call that has been understood.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,11 +29,43 @@ pub enum Call {
         y: u32,
         c: String,
     },
+    Line {
+        x0: u32,
+        y0: u32,
+        x1: u32,
+        y1: u32,
+        c: String,
+    },
     Rect {
         x: u32,
         y: u32,
         w: u32,
         h: u32,
+        c: String,
+        fill: bool,
+    },
+    Ellipse {
+        x: u32,
+        y: u32,
+        w: u32,
+        h: u32,
+        c: String,
+        fill: bool,
+    },
+    /// Flood fill from a point.
+    Fill {
+        x: u32,
+        y: u32,
+        c: String,
+    },
+    Flip {
+        axis: Axis,
+    },
+    /// Clockwise, by 90, 180 or 270 degrees.
+    Rotate {
+        deg: u16,
+    },
+    Clear {
         c: String,
     },
     Probe {
@@ -40,8 +82,12 @@ impl Call {
     }
 }
 
-// One args struct per tool. `deny_unknown_fields` is the point: a painter that writes
-// `"colour"` for `"c"` is told so, rather than having the field silently dropped.
+fn filled() -> bool {
+    true
+}
+
+// One args struct per shape of arguments. `deny_unknown_fields` is the point: a painter that
+// writes `"colour"` for `"c"` is told so, rather than having the field silently dropped.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PxArgs {
@@ -52,11 +98,50 @@ struct PxArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RectArgs {
+struct LineArgs {
+    x0: u32,
+    y0: u32,
+    x1: u32,
+    y1: u32,
+    c: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BoxArgs {
     x: u32,
     y: u32,
     w: u32,
     h: u32,
+    c: String,
+    /// Filled unless told otherwise, which is what `rect` meant before it had a choice.
+    #[serde(default = "filled")]
+    fill: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FillArgs {
+    x: u32,
+    y: u32,
+    c: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FlipArgs {
+    axis: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RotateArgs {
+    deg: u16,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClearArgs {
     c: String,
 }
 
@@ -75,6 +160,8 @@ pub enum Refusal {
     BadArgs(String),
     UnknownColour(String),
     OutOfBounds(String),
+    /// A well-formed call that this canvas cannot do, such as rotating a wide canvas by 90.
+    Unsupported(String),
 }
 
 impl Refusal {
@@ -84,6 +171,7 @@ impl Refusal {
             Refusal::BadArgs(_) => "bad_args",
             Refusal::UnknownColour(_) => "unknown_colour",
             Refusal::OutOfBounds(_) => "out_of_bounds",
+            Refusal::Unsupported(_) => "unsupported",
         }
     }
 
@@ -92,7 +180,8 @@ impl Refusal {
             Refusal::UnknownTool(d)
             | Refusal::BadArgs(d)
             | Refusal::UnknownColour(d)
-            | Refusal::OutOfBounds(d) => d,
+            | Refusal::OutOfBounds(d)
+            | Refusal::Unsupported(d) => d,
         }
     }
 }
@@ -108,11 +197,19 @@ pub enum Outcome {
 }
 
 pub fn parse(tool: &str, args: &Value) -> Result<Call, Refusal> {
-    // `from_value` takes ownership, so each arm clones the (tiny) args. Cheap, and it keeps the
+    // `from_value` takes ownership, so this clones the (tiny) args. Cheap, and it keeps the
     // caller's copy intact for the log.
     fn args_of<T: for<'de> Deserialize<'de>>(tool: &str, args: &Value) -> Result<T, Refusal> {
         serde_json::from_value(args.clone())
             .map_err(|e| Refusal::BadArgs(format!("`{tool}` arguments: {e}")))
+    }
+    fn sized(tool: &str, w: u32, h: u32) -> Result<(), Refusal> {
+        if w == 0 || h == 0 {
+            return Err(Refusal::BadArgs(format!(
+                "`{tool}` needs w and h of at least 1"
+            )));
+        }
+        Ok(())
     }
 
     match tool {
@@ -124,20 +221,74 @@ pub fn parse(tool: &str, args: &Value) -> Result<Call, Refusal> {
                 c: a.c,
             })
         }
-        "rect" => {
-            let a: RectArgs = args_of(tool, args)?;
-            if a.w == 0 || a.h == 0 {
-                return Err(Refusal::BadArgs(
-                    "`rect` needs w and h of at least 1".into(),
-                ));
-            }
-            Ok(Call::Rect {
-                x: a.x,
-                y: a.y,
-                w: a.w,
-                h: a.h,
+        "line" => {
+            let a: LineArgs = args_of(tool, args)?;
+            Ok(Call::Line {
+                x0: a.x0,
+                y0: a.y0,
+                x1: a.x1,
+                y1: a.y1,
                 c: a.c,
             })
+        }
+        "rect" | "ellipse" => {
+            let a: BoxArgs = args_of(tool, args)?;
+            sized(tool, a.w, a.h)?;
+            let (x, y, w, h, c, fill) = (a.x, a.y, a.w, a.h, a.c, a.fill);
+            Ok(if tool == "rect" {
+                Call::Rect {
+                    x,
+                    y,
+                    w,
+                    h,
+                    c,
+                    fill,
+                }
+            } else {
+                Call::Ellipse {
+                    x,
+                    y,
+                    w,
+                    h,
+                    c,
+                    fill,
+                }
+            })
+        }
+        "fill" => {
+            let a: FillArgs = args_of(tool, args)?;
+            Ok(Call::Fill {
+                x: a.x,
+                y: a.y,
+                c: a.c,
+            })
+        }
+        "flip" => {
+            let a: FlipArgs = args_of(tool, args)?;
+            let axis = match a.axis.as_str() {
+                "horizontal" => Axis::Horizontal,
+                "vertical" => Axis::Vertical,
+                other => {
+                    return Err(Refusal::BadArgs(format!(
+                        "`flip` axis must be `horizontal` or `vertical`, not `{other}`"
+                    )));
+                }
+            };
+            Ok(Call::Flip { axis })
+        }
+        "rotate" => {
+            let a: RotateArgs = args_of(tool, args)?;
+            if !matches!(a.deg, 90 | 180 | 270) {
+                return Err(Refusal::BadArgs(format!(
+                    "`rotate` deg must be 90, 180 or 270, not {}",
+                    a.deg
+                )));
+            }
+            Ok(Call::Rotate { deg: a.deg })
+        }
+        "clear" => {
+            let a: ClearArgs = args_of(tool, args)?;
+            Ok(Call::Clear { c: a.c })
         }
         "probe" => {
             let a: ProbeArgs = args_of(tool, args)?;
@@ -154,37 +305,108 @@ pub fn parse(tool: &str, args: &Value) -> Result<Call, Refusal> {
 pub fn apply(canvas: &mut Canvas, palette: &Palette, call: &Call) -> Result<Outcome, Refusal> {
     match call {
         Call::Px { x, y, c } => {
-            let colour = colour_index(palette, c)?;
-            let index = canvas
-                .index(*x, *y)
-                .ok_or_else(|| out_of_bounds(canvas, *x, *y))?;
-            let old = canvas.set_index(index, colour);
+            let colour = colour_value(palette, c)?;
+            check_cell(canvas, *x, *y)?;
+            Ok(paint(canvas, [(*x, *y)], colour))
+        }
+        Call::Line { x0, y0, x1, y1, c } => {
+            let colour = colour_value(palette, c)?;
+            // A line between two on-canvas points stays on the canvas, so the ends are enough.
+            check_cell(canvas, *x0, *y0)?;
+            check_cell(canvas, *x1, *y1)?;
+            Ok(paint(
+                canvas,
+                shapes::line_cells(*x0, *y0, *x1, *y1),
+                colour,
+            ))
+        }
+        Call::Rect {
+            x,
+            y,
+            w,
+            h,
+            c,
+            fill,
+        } => {
+            let colour = colour_value(palette, c)?;
+            check_box(canvas, "rect", *x, *y, *w, *h)?;
+            Ok(paint(
+                canvas,
+                shapes::rect_cells(*x, *y, *w, *h, *fill),
+                colour,
+            ))
+        }
+        Call::Ellipse {
+            x,
+            y,
+            w,
+            h,
+            c,
+            fill,
+        } => {
+            let colour = colour_value(palette, c)?;
+            check_box(canvas, "ellipse", *x, *y, *w, *h)?;
+            Ok(paint(
+                canvas,
+                shapes::ellipse_cells(*x, *y, *w, *h, *fill),
+                colour,
+            ))
+        }
+        Call::Fill { x, y, c } => {
+            let colour = colour_value(palette, c)?;
+            check_cell(canvas, *x, *y)?;
+            let region = flood_region(canvas, *x, *y);
+            Ok(paint(canvas, region, colour))
+        }
+        Call::Clear { c } => {
+            let colour = colour_value(palette, c)?;
+            let new = vec![colour; canvas.pixels().len()];
             Ok(Outcome::Mutated {
-                previous: vec![(index, old)],
+                previous: canvas.replace_pixels(&new),
             })
         }
-        Call::Rect { x, y, w, h, c } => {
-            let colour = colour_index(palette, c)?;
-            // u64, so a huge `x + w` is a refusal and not an overflow.
-            let right = u64::from(*x) + u64::from(*w);
-            let bottom = u64::from(*y) + u64::from(*h);
-            if right > u64::from(canvas.width()) || bottom > u64::from(canvas.height()) {
-                return Err(Refusal::OutOfBounds(format!(
-                    "rect {w}x{h} at ({x}, {y}) does not fit a {}x{} canvas",
-                    canvas.width(),
-                    canvas.height()
-                )));
-            }
-            let mut previous = Vec::with_capacity((*w as usize) * (*h as usize));
-            for row in *y..*y + *h {
-                for col in *x..*x + *w {
-                    // In bounds by the check above.
-                    if let Some(index) = canvas.index(col, row) {
-                        previous.push((index, canvas.set_index(index, colour)));
-                    }
+        Call::Flip { axis } => {
+            let (w, h) = (canvas.width() as usize, canvas.height() as usize);
+            let old = canvas.pixels().to_vec();
+            let mut new = old.clone();
+            for y in 0..h {
+                for x in 0..w {
+                    let (nx, ny) = match axis {
+                        Axis::Horizontal => (w - 1 - x, y),
+                        Axis::Vertical => (x, h - 1 - y),
+                    };
+                    new[ny * w + nx] = old[y * w + x];
                 }
             }
-            Ok(Outcome::Mutated { previous })
+            Ok(Outcome::Mutated {
+                previous: canvas.replace_pixels(&new),
+            })
+        }
+        Call::Rotate { deg } => {
+            let (w, h) = (canvas.width() as usize, canvas.height() as usize);
+            if *deg != 180 && w != h {
+                // Rotating a wide canvas a quarter turn would change its size, and a canvas is
+                // declared once, at the start. Refuse rather than quietly resize.
+                return Err(Refusal::Unsupported(format!(
+                    "rotating {w}x{h} by {deg} would change its size; only 180 works on a canvas that is not square"
+                )));
+            }
+            let old = canvas.pixels().to_vec();
+            let mut new = old.clone();
+            for y in 0..h {
+                for x in 0..w {
+                    // Clockwise: where does the pixel at (x, y) end up?
+                    let (nx, ny) = match deg {
+                        90 => (h - 1 - y, x),
+                        180 => (w - 1 - x, h - 1 - y),
+                        _ => (y, w - 1 - x),
+                    };
+                    new[ny * w + nx] = old[y * w + x];
+                }
+            }
+            Ok(Outcome::Mutated {
+                previous: canvas.replace_pixels(&new),
+            })
         }
         Call::Probe { x, y } => {
             let value = canvas
@@ -195,10 +417,80 @@ pub fn apply(canvas: &mut Canvas, palette: &Palette, call: &Call) -> Result<Outc
     }
 }
 
-fn colour_index(palette: &Palette, name: &str) -> Result<u8, Refusal> {
+/// Write `value` to each cell and return what was there. The cells are already known to be on
+/// the canvas.
+fn paint(canvas: &mut Canvas, cells: impl IntoIterator<Item = (u32, u32)>, value: u8) -> Outcome {
+    let mut previous = Vec::new();
+    for (x, y) in cells {
+        if let Some(index) = canvas.index(x, y) {
+            previous.push((index, canvas.set_index(index, value)));
+        }
+    }
+    Outcome::Mutated { previous }
+}
+
+/// The 4-connected region of identical pixels around `(x, y)`. Iterative, with an explicit
+/// stack, because a recursive fill on a big canvas is a stack overflow waiting for a map.
+fn flood_region(canvas: &Canvas, x: u32, y: u32) -> Vec<(u32, u32)> {
+    let Some(target) = canvas.get(x, y) else {
+        return Vec::new();
+    };
+    let mut seen = vec![false; canvas.pixels().len()];
+    let mut region = Vec::new();
+    let mut stack = vec![(x, y)];
+    while let Some((cx, cy)) = stack.pop() {
+        let Some(index) = canvas.index(cx, cy) else {
+            continue;
+        };
+        if seen[index] || canvas.pixels()[index] != target {
+            continue;
+        }
+        seen[index] = true;
+        region.push((cx, cy));
+        // `checked_sub` and `wrapping` are not needed: `index` already refuses what is off the
+        // canvas, and u32 underflow is avoided by skipping the step instead.
+        if cx > 0 {
+            stack.push((cx - 1, cy));
+        }
+        if cy > 0 {
+            stack.push((cx, cy - 1));
+        }
+        stack.push((cx + 1, cy));
+        stack.push((cx, cy + 1));
+    }
+    region
+}
+
+/// A palette name, or `empty`, which paints the pixel back to nothing: the way to make a
+/// transparent background, or to take back a pixel without undoing it.
+fn colour_value(palette: &Palette, name: &str) -> Result<u8, Refusal> {
+    if name == "empty" {
+        return Ok(EMPTY);
+    }
     palette.index_of(name).ok_or_else(|| {
         Refusal::UnknownColour(format!("`{name}` is not in the {} palette", palette.name))
     })
+}
+
+fn check_cell(canvas: &Canvas, x: u32, y: u32) -> Result<(), Refusal> {
+    canvas
+        .index(x, y)
+        .map(|_| ())
+        .ok_or_else(|| out_of_bounds(canvas, x, y))
+}
+
+fn check_box(canvas: &Canvas, tool: &str, x: u32, y: u32, w: u32, h: u32) -> Result<(), Refusal> {
+    // u64, so a huge `x + w` is a refusal and not an overflow.
+    let right = u64::from(x) + u64::from(w);
+    let bottom = u64::from(y) + u64::from(h);
+    if right > u64::from(canvas.width()) || bottom > u64::from(canvas.height()) {
+        return Err(Refusal::OutOfBounds(format!(
+            "{tool} {w}x{h} at ({x}, {y}) does not fit a {}x{} canvas",
+            canvas.width(),
+            canvas.height()
+        )));
+    }
+    Ok(())
 }
 
 fn out_of_bounds(canvas: &Canvas, x: u32, y: u32) -> Refusal {
@@ -229,7 +521,7 @@ mod tests {
     fn palette() -> Palette {
         Palette::from_json(
             r##"{"name":"t","version":1,"colours":[
-                {"name":"a","hex":"#000000"},{"name":"b","hex":"#111111"}]}"##,
+                {"name":"a","hex":"#000000"},{"name":"b","hex":"#111111"},{"name":"c","hex":"#222222"}]}"##,
         )
         .unwrap()
     }
@@ -238,16 +530,33 @@ mod tests {
         parse(tool, &args).expect("should parse")
     }
 
+    fn run(canvas: &mut Canvas, tool: &str, args: Value) -> Outcome {
+        apply(canvas, &palette(), &call(tool, args)).expect("should apply")
+    }
+
+    /// The canvas as text: `.` empty, otherwise the colour's index as a digit.
+    fn show(canvas: &Canvas) -> Vec<String> {
+        (0..canvas.height())
+            .map(|y| {
+                (0..canvas.width())
+                    .map(|x| match canvas.get(x, y).unwrap() {
+                        EMPTY => '.',
+                        v => char::from(b'0' + v),
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn canvas(w: u32, h: u32) -> Canvas {
+        Canvas::blank(w, h).unwrap()
+    }
+
     #[test]
     fn px_sets_one_pixel_and_reports_what_was_there() {
-        let (mut canvas, palette) = (Canvas::blank(4, 4).unwrap(), palette());
-        let outcome = apply(
-            &mut canvas,
-            &palette,
-            &call("px", json!({"x":1,"y":2,"c":"b"})),
-        )
-        .unwrap();
-        assert_eq!(canvas.get(1, 2), Some(1));
+        let mut c = canvas(4, 4);
+        let outcome = run(&mut c, "px", json!({"x":1,"y":2,"c":"b"}));
+        assert_eq!(c.get(1, 2), Some(1));
         assert_eq!(
             outcome,
             Outcome::Mutated {
@@ -257,96 +566,195 @@ mod tests {
     }
 
     #[test]
-    fn rect_fills_exactly_the_rectangle() {
-        let (mut canvas, palette) = (Canvas::blank(4, 4).unwrap(), palette());
-        apply(
-            &mut canvas,
-            &palette,
-            &call("rect", json!({"x":1,"y":1,"w":2,"h":2,"c":"a"})),
-        )
-        .unwrap();
-        let painted = canvas.pixels().iter().filter(|&&p| p == 0).count();
-        assert_eq!(painted, 4);
-        assert_eq!(canvas.get(1, 1), Some(0));
-        assert_eq!(canvas.get(2, 2), Some(0));
-        assert_eq!(canvas.get(3, 3), Some(EMPTY));
+    fn rect_is_filled_by_default_and_an_outline_on_request() {
+        let mut c = canvas(5, 4);
+        run(&mut c, "rect", json!({"x":1,"y":1,"w":3,"h":3,"c":"b"}));
+        assert_eq!(show(&c), [".....", ".111.", ".111.", ".111."]);
+
+        let mut o = canvas(5, 4);
+        run(
+            &mut o,
+            "rect",
+            json!({"x":1,"y":1,"w":3,"h":3,"c":"b","fill":false}),
+        );
+        assert_eq!(show(&o), [".....", ".111.", ".1.1.", ".111."]);
+    }
+
+    #[test]
+    fn line_and_ellipse_paint_what_the_shapes_say() {
+        let mut c = canvas(6, 3);
+        run(&mut c, "line", json!({"x0":0,"y0":0,"x1":5,"y1":2,"c":"c"}));
+        assert_eq!(c.get(0, 0), Some(2));
+        assert_eq!(c.get(5, 2), Some(2));
+
+        let mut e = canvas(5, 5);
+        run(&mut e, "ellipse", json!({"x":0,"y":0,"w":5,"h":5,"c":"a"}));
+        assert_eq!(e.get(2, 2), Some(0));
+        assert_eq!(
+            e.get(0, 0),
+            Some(EMPTY),
+            "the corner of the box is outside the ellipse"
+        );
+    }
+
+    #[test]
+    fn fill_stops_at_a_wall_and_does_not_leak_diagonally() {
+        let mut c = canvas(4, 4);
+        // A diagonal wall of `a`: 4-connected fill must not slip between its cells.
+        for i in 0..4 {
+            run(&mut c, "px", json!({"x":i,"y":i,"c":"a"}));
+        }
+        run(&mut c, "fill", json!({"x":3,"y":0,"c":"b"}));
+        assert_eq!(show(&c), ["0111", ".011", "..01", "...0"]);
+    }
+
+    #[test]
+    fn filling_with_the_colour_already_there_changes_nothing() {
+        let mut c = canvas(3, 3);
+        run(&mut c, "rect", json!({"x":0,"y":0,"w":3,"h":3,"c":"a"}));
+        let before = c.hash();
+        run(&mut c, "fill", json!({"x":1,"y":1,"c":"a"}));
+        assert_eq!(c.hash(), before);
+    }
+
+    #[test]
+    fn clear_and_the_empty_colour_both_erase() {
+        let mut c = canvas(3, 2);
+        run(&mut c, "clear", json!({"c":"b"}));
+        assert!(c.pixels().iter().all(|&p| p == 1));
+        run(&mut c, "px", json!({"x":0,"y":0,"c":"empty"}));
+        assert_eq!(c.get(0, 0), Some(EMPTY));
+        run(&mut c, "clear", json!({"c":"empty"}));
+        assert!(c.pixels().iter().all(|&p| p == EMPTY));
+    }
+
+    #[test]
+    fn flip_mirrors_and_flipping_twice_is_the_identity() {
+        let mut c = canvas(3, 2);
+        run(&mut c, "px", json!({"x":0,"y":0,"c":"a"}));
+        run(&mut c, "px", json!({"x":2,"y":1,"c":"b"}));
+        let original = c.hash();
+
+        run(&mut c, "flip", json!({"axis":"horizontal"}));
+        assert_eq!(show(&c), ["..0", "1.."]);
+        run(&mut c, "flip", json!({"axis":"horizontal"}));
+        assert_eq!(c.hash(), original);
+
+        run(&mut c, "flip", json!({"axis":"vertical"}));
+        assert_eq!(show(&c), ["..1", "0.."]);
+    }
+
+    #[test]
+    fn rotate_is_clockwise_and_four_quarter_turns_come_home() {
+        let mut c = canvas(3, 3);
+        run(&mut c, "px", json!({"x":0,"y":0,"c":"a"}));
+        let original = c.hash();
+
+        run(&mut c, "rotate", json!({"deg":90}));
+        assert_eq!(
+            c.get(2, 0),
+            Some(0),
+            "top-left goes to top-right when turned clockwise"
+        );
+        run(&mut c, "rotate", json!({"deg":90}));
+        assert_eq!(c.get(2, 2), Some(0));
+        run(&mut c, "rotate", json!({"deg":180}));
+        assert_eq!(c.hash(), original);
+        run(&mut c, "rotate", json!({"deg":270}));
+        run(&mut c, "rotate", json!({"deg":90}));
+        assert_eq!(c.hash(), original);
+    }
+
+    #[test]
+    fn a_wide_canvas_only_rotates_by_180() {
+        let mut c = canvas(4, 2);
+        let before = c.hash();
+        let quarter = call("rotate", json!({"deg":90}));
+        let refusal = apply(&mut c, &palette(), &quarter).unwrap_err();
+        assert_eq!(refusal.reason(), "unsupported");
+        assert_eq!(c.hash(), before);
+        run(&mut c, "rotate", json!({"deg":180}));
+    }
+
+    #[test]
+    fn whole_canvas_tools_record_only_the_pixels_they_changed_and_restore_exactly() {
+        let mut c = canvas(3, 3);
+        run(&mut c, "px", json!({"x":0,"y":0,"c":"a"}));
+        let before = c.hash();
+        let Outcome::Mutated { previous } = run(&mut c, "rotate", json!({"deg":90})) else {
+            panic!("rotate mutates");
+        };
+        assert_eq!(
+            previous.len(),
+            2,
+            "one pixel left (0,0) and one arrived at (2,0)"
+        );
+        c.restore(&previous);
+        assert_eq!(c.hash(), before);
     }
 
     #[test]
     fn a_refusal_leaves_the_canvas_untouched() {
-        let (mut canvas, palette) = (Canvas::blank(4, 4).unwrap(), palette());
-        let before = canvas.hash();
-        let too_wide = call("rect", json!({"x":2,"y":0,"w":3,"h":1,"c":"a"}));
-        assert_eq!(
-            apply(&mut canvas, &palette, &too_wide)
-                .unwrap_err()
-                .reason(),
-            "out_of_bounds"
-        );
-        let bad_colour = call("px", json!({"x":0,"y":0,"c":"nope"}));
-        assert_eq!(
-            apply(&mut canvas, &palette, &bad_colour)
-                .unwrap_err()
-                .reason(),
-            "unknown_colour"
-        );
-        assert_eq!(canvas.hash(), before);
+        let mut c = canvas(4, 4);
+        let before = c.hash();
+        let tries = [
+            call("rect", json!({"x":2,"y":0,"w":3,"h":1,"c":"a"})),
+            call("px", json!({"x":0,"y":0,"c":"nope"})),
+            call("line", json!({"x0":0,"y0":0,"x1":9,"y1":0,"c":"a"})),
+            call("ellipse", json!({"x":3,"y":3,"w":2,"h":2,"c":"a"})),
+            call("fill", json!({"x":4,"y":0,"c":"a"})),
+        ];
+        for attempt in &tries {
+            assert!(apply(&mut c, &palette(), attempt).is_err(), "{attempt:?}");
+        }
+        assert_eq!(c.hash(), before);
     }
 
     #[test]
-    fn a_huge_rect_is_a_refusal_not_an_overflow() {
-        let (mut canvas, palette) = (Canvas::blank(4, 4).unwrap(), palette());
+    fn a_huge_box_is_a_refusal_not_an_overflow() {
+        let mut c = canvas(4, 4);
         let huge = call(
             "rect",
             json!({"x":u32::MAX,"y":0,"w":u32::MAX,"h":1,"c":"a"}),
         );
         assert_eq!(
-            apply(&mut canvas, &palette, &huge).unwrap_err().reason(),
+            apply(&mut c, &palette(), &huge).unwrap_err().reason(),
             "out_of_bounds"
         );
     }
 
     #[test]
-    fn parse_refuses_unknown_tools_unknown_fields_and_empty_rects() {
+    fn parse_refuses_unknown_tools_unknown_fields_and_bad_values() {
+        let reason = |tool: &str, args: Value| parse(tool, &args).unwrap_err().reason();
+        assert_eq!(reason("stroke", json!({})), "unknown_tool");
+        assert_eq!(reason("px", json!({"x":0,"y":0,"colour":"a"})), "bad_args");
+        assert_eq!(reason("px", json!({"x":-1,"y":0,"c":"a"})), "bad_args");
         assert_eq!(
-            parse("fill", &json!({})).unwrap_err().reason(),
-            "unknown_tool"
-        );
-        assert_eq!(
-            parse("px", &json!({"x":0,"y":0,"colour":"a"}))
-                .unwrap_err()
-                .reason(),
+            reason("rect", json!({"x":0,"y":0,"w":0,"h":1,"c":"a"})),
             "bad_args"
         );
         assert_eq!(
-            parse("px", &json!({"x":-1,"y":0,"c":"a"}))
-                .unwrap_err()
-                .reason(),
+            reason("ellipse", json!({"x":0,"y":0,"w":1,"h":0,"c":"a"})),
             "bad_args"
         );
-        assert_eq!(
-            parse("rect", &json!({"x":0,"y":0,"w":0,"h":1,"c":"a"}))
-                .unwrap_err()
-                .reason(),
-            "bad_args"
-        );
+        assert_eq!(reason("flip", json!({"axis":"diagonal"})), "bad_args");
+        assert_eq!(reason("rotate", json!({"deg":45})), "bad_args");
     }
 
     #[test]
     fn probe_reads_without_changing_anything() {
-        let (mut canvas, palette) = (Canvas::blank(2, 2).unwrap(), palette());
-        apply(
-            &mut canvas,
-            &palette,
-            &call("px", json!({"x":0,"y":0,"c":"b"})),
-        )
-        .unwrap();
-        let before = canvas.hash();
-        let seen = apply(&mut canvas, &palette, &call("probe", json!({"x":0,"y":0}))).unwrap();
-        assert_eq!(seen, Outcome::Observed("b".into()));
-        let blank = apply(&mut canvas, &palette, &call("probe", json!({"x":1,"y":1}))).unwrap();
-        assert_eq!(blank, Outcome::Observed("empty".into()));
-        assert_eq!(canvas.hash(), before);
+        let mut c = canvas(2, 2);
+        run(&mut c, "px", json!({"x":0,"y":0,"c":"b"}));
+        let before = c.hash();
+        assert_eq!(
+            run(&mut c, "probe", json!({"x":0,"y":0})),
+            Outcome::Observed("b".into())
+        );
+        assert_eq!(
+            run(&mut c, "probe", json!({"x":1,"y":1})),
+            Outcome::Observed("empty".into())
+        );
+        assert_eq!(c.hash(), before);
         assert!(!call("probe", json!({"x":0,"y":0})).mutates());
     }
 }

@@ -92,6 +92,21 @@ impl Canvas {
         std::mem::replace(&mut self.pixels[index], value)
     }
 
+    /// Replace every pixel at once, for `flip` and `rotate`, and hand back `(position, old
+    /// value)` for just the pixels that changed. That is the same shape every other tool's undo
+    /// record has, so one-step undo needs no special case for whole-canvas operations.
+    pub(crate) fn replace_pixels(&mut self, new: &[u8]) -> Vec<(usize, u8)> {
+        debug_assert_eq!(new.len(), self.pixels.len());
+        let mut previous = Vec::new();
+        for (index, (&old, &value)) in self.pixels.iter().zip(new).enumerate() {
+            if old != value {
+                previous.push((index, old));
+            }
+        }
+        self.pixels.copy_from_slice(new);
+        previous
+    }
+
     /// Put pixels back as they were. Applied in reverse so a pixel touched twice by one op
     /// ends where it started.
     pub(crate) fn restore(&mut self, previous: &[(usize, u8)]) {

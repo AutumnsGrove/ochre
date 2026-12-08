@@ -78,6 +78,13 @@ impl Palette {
                     entry.name, entry.hex
                 ))
             })?;
+            if entry.name == "empty" {
+                // The tools read `empty` as "no pixel", so a real colour of that name would
+                // be unreachable and, worse, silently mean something else.
+                return Err(Error::Palette(
+                    "`empty` is reserved and cannot be a colour name".into(),
+                ));
+            }
             // The length check above guarantees `index` fits in a u8.
             if by_name.insert(entry.name.clone(), index as u8).is_some() {
                 return Err(Error::Palette(format!(
@@ -185,6 +192,12 @@ mod tests {
     #[test]
     fn refuses_a_ramp_that_names_a_missing_colour() {
         let text = TINY.replace(r#"["a","b"]"#, r#"["a","zzz"]"#);
+        assert!(matches!(Palette::from_json(&text), Err(Error::Palette(_))));
+    }
+
+    #[test]
+    fn refuses_a_colour_named_empty() {
+        let text = TINY.replace(r#""name":"b""#, r#""name":"empty""#);
         assert!(matches!(Palette::from_json(&text), Err(Error::Palette(_))));
     }
 
