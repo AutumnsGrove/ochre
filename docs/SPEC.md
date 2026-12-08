@@ -156,17 +156,24 @@ gate still runs after it, and a sitting that ends with failing checks is a sitti
 Append-only JSON Lines. One event per line. Written before the effect is acknowledged, never rewritten.
 
 ```jsonc
-{"seq": 0,  "t": "...", "type": "sitting.start", "sitting": "...", "brief": "<sha>", "persona": "sprite-painter", "config": {...}}
-{"seq": 1,  "t": "...", "type": "op",   "tool": "px", "args": {"x":3,"y":4,"c":"iron_mid"}, "digest": "..."}
-{"seq": 2,  "t": "...", "type": "read", "tool": "look", "args": {"zoom":1}, "digest": "..."}
-{"seq": 3,  "t": "...", "type": "steer","note": 7, "text": "the handle wants to be on the other side"}
-{"seq": 4,  "t": "...", "type": "undo", "target": 1}
-{"seq": 5,  "t": "...", "type": "refused", "tool": "undo", "reason": "undo_disabled"}
-{"seq": 6,  "t": "...", "type": "check","failures": ["C1","C4"], "results": {...}}
-{"seq": 7,  "t": "...", "type": "note", "text": "the cart reads better with one wheel visible"}
-{"seq": 8,  "t": "...", "type": "fork", "from_sitting": "...", "from_seq": 3}
-{"seq": 9,  "t": "...", "type": "sitting.end", "canvas_hash": "...", "passed": false}
+{"seq": 0,  "t": 1796688000, "type": "sitting.start", "sitting": "...", "brief": "<sha>", "persona": "sprite-painter", "config": {...}}
+{"seq": 1,  "t": 1796688000, "type": "op",   "tool": "px", "args": {"x":3,"y":4,"c":"iron_mid"}, "digest": "..."}
+{"seq": 2,  "t": 1796688000, "type": "read", "tool": "look", "args": {"zoom":1}, "digest": "..."}
+{"seq": 3,  "t": 1796688000, "type": "steer","note": 7, "text": "the handle wants to be on the other side"}
+{"seq": 4,  "t": 1796688000, "type": "undo", "target": 1}
+{"seq": 5,  "t": 1796688000, "type": "refused", "tool": "undo", "reason": "undo_disabled"}
+{"seq": 6,  "t": 1796688000, "type": "check","failures": ["C1","C4"], "results": {...}}
+{"seq": 7,  "t": 1796688000, "type": "note", "text": "the cart reads better with one wheel visible"}
+{"seq": 8,  "t": 1796688000, "type": "fork", "from_sitting": "...", "from_seq": 3}
+{"seq": 9,  "t": 1796688000, "type": "step",  "step": 4, "prompt_hash": "...", "notes": [7]}
+{"seq": 10, "t": 1796688000, "type": "empty_step", "step": 4, "text": "thinking about the lid"}
+{"seq": 11, "t": 1796688000, "type": "done", "step": 5}
+{"seq": 12, "t": 1796688000, "type": "sitting.end", "canvas_hash": "...", "passed": false, "reason": "done", "steps": 5, "failures": ["C1"]}
 ```
+
+`t` is integer unix seconds (K34). A `step` event opens every step and records what the painter was shown by hash
+(`prompt_hash`) and which notes it was given. `sitting.end.reason` is `done`, `max_steps` or `painter_exhausted`. Each
+`op` carries `digest`, the canvas hash right after it, and replay checks it (K36).
 
 ### Replay
 
