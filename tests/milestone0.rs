@@ -462,3 +462,157 @@ fn the_gate_runs_during_the_sitting_and_not_only_at_the_end() {
         .count();
     assert_eq!(checks, 1);
 }
+
+// --- 4, the door half: C6 ---------------------------------------------------------------
+
+/// A 2x2 layout with one door across the top row. `top` is that row of the walkable mask.
+fn layout_json(top: &str) -> String {
+    format!(r###"{{"doors":[{{"x":0,"y":0,"w":2,"h":1}}],"walkable":["{top}","##"]}}"###)
+}
+
+fn gate_with_layout(dir: &Path, canvas: &str, top: &str) -> Ran {
+    let (canvas_path, layout_path) = (dir.join("canvas.json"), dir.join("layout.json"));
+    fs::write(&canvas_path, canvas).unwrap();
+    fs::write(&layout_path, layout_json(top)).unwrap();
+    ochre(&[
+        "gate",
+        "--canvas",
+        s(&canvas_path),
+        "--palette",
+        PALETTE,
+        "--layout",
+        s(&layout_path),
+    ])
+}
+
+#[test]
+fn a_door_with_no_walkable_cell_behind_it_fails_the_gate_with_c6() {
+    let dir = scratch("c6-fail");
+    let ran = gate_with_layout(&dir, &canvas_json(&[0, 1, 2, 3]), "##");
+    assert_eq!(ran.code, 1);
+    assert!(
+        ran.stdout.contains("C6 door and mask agreement: FAIL (1)"),
+        "{}",
+        ran.stdout
+    );
+    assert!(
+        ran.stdout.contains("C1 palette conformance: pass (0)"),
+        "{}",
+        ran.stdout
+    );
+}
+
+#[test]
+fn the_same_door_passes_once_one_cell_behind_it_is_walkable() {
+    let dir = scratch("c6-pass");
+    let ran = gate_with_layout(&dir, &canvas_json(&[0, 1, 2, 3]), ".#");
+    assert_eq!(ran.code, 0, "{}", ran.stdout);
+    assert!(
+        ran.stdout.contains("C6 door and mask agreement: pass (0)"),
+        "{}",
+        ran.stdout
+    );
+}
+
+#[test]
+fn an_off_palette_pixel_and_a_dead_door_fail_together_with_both_ids() {
+    let dir = scratch("c6-both");
+    let ran = gate_with_layout(&dir, &canvas_json(&[0, 1, 200, 255]), "##");
+    assert_eq!(ran.code, 1);
+    assert!(
+        ran.stdout.contains("C1 palette conformance: FAIL (1)"),
+        "{}",
+        ran.stdout
+    );
+    assert!(
+        ran.stdout.contains("C6 door and mask agreement: FAIL (1)"),
+        "{}",
+        ran.stdout
+    );
+}
+
+#[test]
+fn a_layout_that_does_not_fit_the_canvas_is_an_error_not_a_pass() {
+    let dir = scratch("c6-size");
+    let canvas = dir.join("canvas.json");
+    let layout = dir.join("layout.json");
+    fs::write(&canvas, canvas_json(&[0, 1, 2, 3])).unwrap();
+    // Three mask rows for a canvas that is two tall.
+    fs::write(&layout, r#"{"doors":[],"walkable":["..","..",".."]}"#).unwrap();
+    let ran = ochre(&[
+        "gate",
+        "--canvas",
+        s(&canvas),
+        "--palette",
+        PALETTE,
+        "--layout",
+        s(&layout),
+    ]);
+    assert_eq!(ran.code, 2);
+    assert!(ran.stderr.contains("mask rows"), "{}", ran.stderr);
+}
+
+/// A 16x16 layout with a door at (6, 2) size 3x4 and the given cells walkable.
+fn layout16(walkable: &[(usize, usize)]) -> String {
+    let rows: Vec<String> = (0..16)
+        .map(|y| {
+            let row: String = (0..16)
+                .map(|x| if walkable.contains(&(x, y)) { '.' } else { '#' })
+                .collect();
+            format!("\"{row}\"")
+        })
+        .collect();
+    format!(
+        r#"{{"doors":[{{"x":6,"y":2,"w":3,"h":4}}],"walkable":[{}]}}"#,
+        rows.join(",")
+    )
+}
+
+fn sitting_with_layout(layout: &str) -> String {
+    format!(
+        r#"{{"sitting":"s-door","persona":"scripted","brief":"a door","canvas":{{"width":16,"height":16}},
+            "config":{{"check_every":1}},"layout":{layout},
+            "steps":[{},{}]}}"#,
+        step(&[&px(7, 3, "rust")]),
+        step(&[DONE])
+    )
+}
+
+#[test]
+fn a_sitting_with_a_dead_door_fails_with_c6_in_the_log_and_the_exit_code() {
+    let dir = scratch("c6-sitting");
+    let (ran, log, _) = run_script(
+        &dir,
+        "dead",
+        &sitting_with_layout(&layout16(&[(0, 0)])),
+        true,
+    );
+    assert_eq!(ran.code, 1, "{}", ran.stdout);
+
+    let bodies = events_of(&log);
+    assert!(bodies.iter().any(|b| matches!(
+        b,
+        Body::Check { failures, .. } if failures == &["C6".to_string()]
+    )));
+    assert!(bodies.iter().any(|b| matches!(
+        b,
+        Body::SittingEnd { passed: false, failures, .. } if failures == &["C6".to_string()]
+    )));
+    assert!(bodies.iter().any(|b| matches!(
+        b,
+        Body::SittingStart {
+            layout: Some(_),
+            ..
+        }
+    )));
+    // A failed sitting still replays: failing the gate is not a broken log.
+    assert_eq!(replay(&log, &dir.join("r.json")).code, 0);
+}
+
+#[test]
+fn a_sitting_whose_door_has_a_walkable_cell_passes() {
+    let dir = scratch("c6-sitting-ok");
+    let (ran, _, _) = run_script(&dir, "ok", &sitting_with_layout(&layout16(&[(7, 3)])), true);
+    assert_eq!(ran.code, 0, "{}", ran.stdout);
+    assert_eq!(ran.field("passed"), "true");
+}
