@@ -94,12 +94,56 @@ pub fn upscale(mask: &Mask, factor: u32, width: u32, height: u32) -> Mask {
     out
 }
 
-/// How much of the shape is lost, 0 to 1, when `mask` is shrunk by `factor` and enlarged back:
-/// the distance between the shape and what is left of it. A shape that is still itself after the
-/// round trip scores 0, and one that vanishes scores 1, whatever size the canvas is. This is C3.
+/// The fraction of the shape's own pixels that disappear when it is shrunk by `factor`, trying
+/// every way the grid of blocks could fall across it and keeping the best. 0 means all of it
+/// survives, and 1 means none does. This is C3.
+///
+/// Two choices are worth knowing. First, it counts pixels *lost*, not pixels that appear: a
+/// 4x thumbnail can only be 12 or 16 pixels wide, so a plain 14-pixel square has to round one
+/// way or the other, and calling that rounding "loss" would fail every square. What the check is
+/// for is a spoke or a gap that vanishes. Second, it takes the best of all `factor * factor`
+/// grid positions, so a shape does not pass or fail because of where it was drawn on its canvas.
+/// Any solid rectangle scores 0 at some position, and a line one pixel wide scores 1 at every
+/// position, since it never fills half a block.
 pub fn lost_when_shrunk(mask: &Mask, factor: u32) -> f64 {
-    let round_trip = upscale(&downscale(mask, factor), factor, mask.width, mask.height);
-    jaccard_distance(mask, &round_trip)
+    let painted = mask.count();
+    if painted == 0 {
+        return 0.0;
+    }
+    let mut best = painted;
+    for dy in 0..factor {
+        for dx in 0..factor {
+            best = best.min(lost_with_grid_at(mask, factor, dx, dy));
+        }
+    }
+    best as f64 / painted as f64
+}
+
+/// How many painted cells are in blocks that are less than half painted, when the grid of
+/// `factor` by `factor` blocks starts `dx`, `dy` cells before the mask's top-left corner. A
+/// block counts as its full area whatever the edge does, so cells off the mask are empty.
+fn lost_with_grid_at(mask: &Mask, factor: u32, dx: u32, dy: u32) -> usize {
+    let across = (mask.width + dx).div_ceil(factor);
+    let down = (mask.height + dy).div_ceil(factor);
+    let mut counts = vec![0u32; (across * down) as usize];
+    let block_of = |x: u32, y: u32| (((y + dy) / factor) * across + (x + dx) / factor) as usize;
+    for y in 0..mask.height {
+        for x in 0..mask.width {
+            if mask.get(x, y) {
+                counts[block_of(x, y)] += 1;
+            }
+        }
+    }
+    let mut lost = 0usize;
+    for y in 0..mask.height {
+        for x in 0..mask.width {
+            // The block survives if at least half of its full area is painted.
+            if mask.get(x, y) && counts[block_of(x, y)] * 2 < factor * factor {
+                lost += 1;
+            }
+        }
+    }
+    lost
 }
 
 /// How different two shapes are, 0 to 1: one minus the overlap divided by the union. Two
@@ -150,6 +194,81 @@ mod tests {
     fn a_solid_square_survives_shrinking_unchanged() {
         let square = Mask::from_rows(&["########"; 8]);
         assert_eq!(lost_when_shrunk(&square, 4), 0.0);
+    }
+
+    /// A `w` by `h` rectangle of paint with its top-left at `(x, y)` on a canvas of `size`.
+    fn block(size: (u32, u32), at: (u32, u32), dims: (u32, u32)) -> Mask {
+        let mut m = Mask::blank(size.0, size.1);
+        for y in at.1..at.1 + dims.1 {
+            for x in at.0..at.0 + dims.0 {
+                m.set(x, y, true);
+            }
+        }
+        m
+    }
+
+    #[test]
+    fn solid_rectangles_of_realistic_sizes_lose_nothing_wherever_they_sit() {
+        // Every format size in the spec, flush and pushed in, and the sides between them that
+        // are not 1 more than a multiple of 4. Values checked against a separate implementation.
+        for side in [3, 4, 6, 7, 8, 10, 11, 12, 14, 15, 16, 20, 24, 32] {
+            for at in [(0, 0), (1, 1), (2, 3), (3, 0)] {
+                let m = block((40, 40), at, (side, side));
+                assert_eq!(lost_when_shrunk(&m, 4), 0.0, "{side}x{side} at {at:?}");
+            }
+        }
+        for (w, h) in [
+            (16, 16),
+            (24, 16),
+            (32, 32),
+            (16, 24),
+            (32, 40),
+            (14, 12),
+            (22, 14),
+        ] {
+            assert_eq!(
+                lost_when_shrunk(&block((48, 48), (1, 2), (w, h)), 4),
+                0.0,
+                "{w}x{h}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_side_one_more_than_a_multiple_of_four_has_an_unavoidable_corner_loss_that_shrinks() {
+        // A corner block 3 wide and 2 tall holds 6 of 16 cells, under half, so it vanishes even
+        // though neither side alone is under half. Blocks are two-dimensional. Expected values
+        // (1/5, 1/9, 1/13) come from a separate Python implementation of the same rule.
+        for (side, expected) in [(5, 1.0 / 5.0), (9, 1.0 / 9.0), (13, 1.0 / 13.0)] {
+            let lost = lost_when_shrunk(&block((20, 20), (3, 3), (side, side)), 4);
+            assert!(
+                (lost - expected).abs() < 1e-9,
+                "{side}x{side}: {lost} vs {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn where_a_shape_sits_does_not_change_its_score() {
+        // An L whose foot is one pixel thick: the foot cannot fill half of any block, so some of
+        // it is always lost, and the score must be the same wherever the L is drawn.
+        let draw = |x: u32, y: u32| {
+            let mut m = block((24, 24), (x, y), (8, 12));
+            for xx in x + 8..x + 16 {
+                m.set(xx, y + 11, true);
+            }
+            m
+        };
+        let score = lost_when_shrunk(&draw(0, 0), 4);
+        assert!(score > 0.0 && score < 1.0, "{score}");
+        for (x, y) in [(2, 3), (1, 5), (3, 1), (4, 4)] {
+            assert_eq!(lost_when_shrunk(&draw(x, y), 4), score, "at ({x}, {y})");
+        }
+    }
+
+    #[test]
+    fn a_painted_nothing_loses_nothing() {
+        assert_eq!(lost_when_shrunk(&Mask::blank(8, 8), 4), 0.0);
     }
 
     #[test]
