@@ -699,15 +699,15 @@ fn describe_region(canvas: &Canvas, palette: &Palette, x: u32, y: u32, w: u32, h
     let mut ordered: Vec<(String, u32)> = counts.into_iter().collect();
     // `BTreeMap` already yields names in order, and a stable sort by count keeps that order
     // among equal counts.
-    ordered.sort_by(|a, b| b.1.cmp(&a.1));
+    ordered.sort_by_key(|entry| std::cmp::Reverse(entry.1));
     let list: Vec<String> = ordered
         .iter()
         .map(|(name, n)| format!("{n} {name}"))
         .collect();
-    let mean = if painted == 0 {
-        "no painted pixels".to_string()
-    } else {
-        format!("mean luminance {}", (luminance_sum + painted / 2) / painted)
+    // `checked_div` returns `None` for a zero divisor, so the empty case is the type's job.
+    let mean = match (luminance_sum + painted / 2).checked_div(painted) {
+        Some(mean) => format!("mean luminance {mean}"),
+        None => "no painted pixels".to_string(),
     };
     format!("({x}, {y}) {w}x{h}: {}; {mean}", list.join(", "))
 }
