@@ -14,6 +14,7 @@ use crate::canvas::Canvas;
 use crate::error::{Error, Result};
 use crate::gate::{self, CheckResult};
 use crate::hash::sha256_hex;
+use crate::layout::Layout;
 use crate::log::{Body, CanvasSpec, LogWriter, PaletteRef};
 use crate::painter::{Painter, RawCall, ScriptStep};
 use crate::palette::Palette;
@@ -59,6 +60,9 @@ pub struct Definition {
     pub canvas: CanvasSpec,
     #[serde(default)]
     pub config: Config,
+    /// Doors and a walkable mask. Without one there is nothing for C6 to measure.
+    #[serde(default)]
+    pub layout: Option<Layout>,
 }
 
 /// A scripted sitting file: a definition plus what the scripted painter does at each step.
@@ -133,6 +137,13 @@ pub fn run<W: Write>(
         return Err(Error::Script("queue_cap must be at least 1".into()));
     }
 
+    // Refuse a layout that does not fit the canvas before anything is logged, so a sitting never
+    // starts against a mask it cannot be measured by.
+    let layout = definition.layout.as_ref();
+    if let Some(layout) = layout {
+        layout.check(definition.canvas.width, definition.canvas.height)?;
+    }
+
     let brief_hash = sha256_hex(&[definition.brief.as_bytes()]);
     let mut sitting = Sitting {
         palette,
@@ -154,6 +165,7 @@ pub fn run<W: Write>(
         },
         canvas: definition.canvas.clone(),
         config: config.clone(),
+        layout: layout.map(Layout::hash),
         reproduces: REPRODUCES.to_string(),
     })?;
 
@@ -225,7 +237,7 @@ pub fn run<W: Write>(
         }
 
         if config.check_every > 0 && step % config.check_every == 0 {
-            let results = gate::run(&sitting.canvas, palette);
+            let results = gate::run(&sitting.canvas, palette, layout);
             failing = gate::failures(&results);
             sitting.log.append(Body::Check {
                 step,
@@ -237,7 +249,7 @@ pub fn run<W: Write>(
 
     // The gate always runs once more at the end: a sitting that ends with failing checks is a
     // sitting that failed, however it ended.
-    let results = gate::run(&sitting.canvas, palette);
+    let results = gate::run(&sitting.canvas, palette, layout);
     let passed = gate::passed(&results);
     sitting.log.append(Body::SittingEnd {
         canvas_hash: sitting.canvas.hash(),

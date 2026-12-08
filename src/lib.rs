@@ -7,6 +7,7 @@ pub mod commands;
 pub mod error;
 pub mod gate;
 pub mod hash;
+pub mod layout;
 pub mod log;
 pub mod painter;
 pub mod palette;

@@ -53,6 +53,9 @@ enum Command {
         canvas: PathBuf,
         #[arg(long)]
         palette: PathBuf,
+        /// Doors and a walkable mask (JSON). Without one, C6 is not run
+        #[arg(long)]
+        layout: Option<PathBuf>,
     },
 }
 
@@ -90,9 +93,16 @@ fn dispatch(command: Command) -> Result<ExitCode> {
             canvas_out,
         })
         .map(|()| ExitCode::SUCCESS),
-        Command::Gate { canvas, palette } => {
-            commands::gate(&GateArgs { canvas, palette }).map(verdict)
-        }
+        Command::Gate {
+            canvas,
+            palette,
+            layout,
+        } => commands::gate(&GateArgs {
+            canvas,
+            palette,
+            layout,
+        })
+        .map(verdict),
     }
 }
 

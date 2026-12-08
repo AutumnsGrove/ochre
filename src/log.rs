@@ -74,6 +74,9 @@ pub enum Body {
         palette: PaletteRef,
         canvas: CanvasSpec,
         config: Config,
+        /// Hash of the layout (doors and walkable mask) the sitting was held to, if it had one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        layout: Option<String>,
         /// K23, stated in the artefact rather than implied by it.
         reproduces: String,
     },

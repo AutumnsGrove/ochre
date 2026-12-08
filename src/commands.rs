@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::canvas::Canvas;
 use crate::error::{Error, Result};
 use crate::gate::{self, CheckResult};
+use crate::layout::Layout;
 use crate::log::{self, Clock, LogWriter};
 use crate::painter::ScriptedPainter;
 use crate::palette::Palette;
@@ -72,13 +73,23 @@ pub fn replay(args: &ReplayArgs) -> Result<()> {
 pub struct GateArgs {
     pub canvas: PathBuf,
     pub palette: PathBuf,
+    /// Doors and a walkable mask. Without one, C6 is not run.
+    pub layout: Option<PathBuf>,
 }
 
 /// Run the gate on a canvas file. Returns whether every check passed.
 pub fn gate(args: &GateArgs) -> Result<bool> {
     let canvas = Canvas::from_json(&read(&args.canvas, "canvas")?)?;
     let palette = Palette::load(&args.palette)?;
-    let results = gate::run(&canvas, &palette);
+    let layout = match &args.layout {
+        Some(path) => {
+            let layout = Layout::from_json(&read(path, "layout")?)?;
+            layout.check(canvas.width(), canvas.height())?;
+            Some(layout)
+        }
+        None => None,
+    };
+    let results = gate::run(&canvas, &palette, layout.as_ref());
     let passed = gate::passed(&results);
     print_results(&results);
     println!("passed: {passed}");
