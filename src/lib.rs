@@ -4,6 +4,12 @@
 
 pub mod canvas;
 pub mod error;
+pub mod gate;
 pub mod hash;
+pub mod log;
+pub mod painter;
 pub mod palette;
+pub mod prompt;
+pub mod replay;
+pub mod sitting;
 pub mod tools;
