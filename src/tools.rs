@@ -6,6 +6,8 @@
 //! none of them picks a colour, smooths an edge or tidies up. `undo`, `done` and the other
 //! tools that are about the sitting rather than the canvas are handled by the loop.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -68,9 +70,12 @@ pub enum Call {
     Clear {
         c: String,
     },
+    /// Sample one pixel (`w` and `h` of 1) or a rectangle.
     Probe {
         x: u32,
         y: u32,
+        w: u32,
+        h: u32,
     },
 }
 
@@ -150,6 +155,9 @@ struct ClearArgs {
 struct ProbeArgs {
     x: u32,
     y: u32,
+    // Both or neither: a probe is a pixel, or a rectangle.
+    w: Option<u32>,
+    h: Option<u32>,
 }
 
 /// A tool call the studio will not perform. Every refusal is logged (K17), with a stable
@@ -292,7 +300,24 @@ pub fn parse(tool: &str, args: &Value) -> Result<Call, Refusal> {
         }
         "probe" => {
             let a: ProbeArgs = args_of(tool, args)?;
-            Ok(Call::Probe { x: a.x, y: a.y })
+            let (w, h) = match (a.w, a.h) {
+                (None, None) => (1, 1),
+                (Some(w), Some(h)) => {
+                    sized(tool, w, h)?;
+                    (w, h)
+                }
+                _ => {
+                    return Err(Refusal::BadArgs(
+                        "`probe` takes both w and h for a rectangle, or neither for a pixel".into(),
+                    ));
+                }
+            };
+            Ok(Call::Probe {
+                x: a.x,
+                y: a.y,
+                w,
+                h,
+            })
         }
         other => Err(Refusal::UnknownTool(format!(
             "there is no tool called `{other}`"
@@ -408,11 +433,17 @@ pub fn apply(canvas: &mut Canvas, palette: &Palette, call: &Call) -> Result<Outc
                 previous: canvas.replace_pixels(&new),
             })
         }
-        Call::Probe { x, y } => {
-            let value = canvas
-                .get(*x, *y)
-                .ok_or_else(|| out_of_bounds(canvas, *x, *y))?;
-            Ok(Outcome::Observed(describe(palette, value)))
+        Call::Probe { x, y, w, h } => {
+            if (*w, *h) == (1, 1) {
+                let value = canvas
+                    .get(*x, *y)
+                    .ok_or_else(|| out_of_bounds(canvas, *x, *y))?;
+                return Ok(Outcome::Observed(describe_pixel(palette, *x, *y, value)));
+            }
+            check_box(canvas, "probe", *x, *y, *w, *h)?;
+            Ok(Outcome::Observed(describe_region(
+                canvas, palette, *x, *y, *w, *h,
+            )))
         }
     }
 }
@@ -501,16 +532,60 @@ fn out_of_bounds(canvas: &Canvas, x: u32, y: u32) -> Refusal {
     ))
 }
 
-/// What `probe` tells the painter about a pixel: a colour name, `empty`, or, for a canvas that
-/// was loaded rather than painted, an index the palette does not have.
-fn describe(palette: &Palette, value: u8) -> String {
+/// What `probe` tells the painter about one pixel: the colour's name and its numbers. Numbers
+/// and no verdict (rule 4): "it looks a bit dark" is not information, `luminance 41` is, and
+/// what to do about it is still the painter's call.
+fn describe_pixel(palette: &Palette, x: u32, y: u32, value: u8) -> String {
     if value == EMPTY {
-        return "empty".to_string();
+        return format!("({x}, {y}) empty");
     }
     match palette.colour(value) {
-        Some(colour) => colour.name.clone(),
-        None => format!("off-palette({value})"),
+        Some(c) => format!(
+            "({x}, {y}) {} luminance {} hue {} value {}",
+            c.name,
+            c.luminance(),
+            c.hue(),
+            c.value()
+        ),
+        // Only a canvas loaded from a file can hold this, and the gate will say so too.
+        None => format!("({x}, {y}) off-palette({value})"),
     }
+}
+
+/// A rectangle as a count of each colour, most common first, and the mean luminance of the
+/// painted pixels. Ties break by name so the same region always reads the same.
+fn describe_region(canvas: &Canvas, palette: &Palette, x: u32, y: u32, w: u32, h: u32) -> String {
+    let mut counts: BTreeMap<String, u32> = BTreeMap::new();
+    let (mut painted, mut luminance_sum) = (0u64, 0u64);
+    for row in y..y + h {
+        for col in x..x + w {
+            match canvas.get(col, row) {
+                Some(EMPTY) | None => *counts.entry("empty".into()).or_default() += 1,
+                Some(v) => match palette.colour(v) {
+                    Some(c) => {
+                        *counts.entry(c.name.clone()).or_default() += 1;
+                        painted += 1;
+                        luminance_sum += u64::from(c.luminance());
+                    }
+                    None => *counts.entry(format!("off-palette({v})")).or_default() += 1,
+                },
+            }
+        }
+    }
+    let mut ordered: Vec<(String, u32)> = counts.into_iter().collect();
+    // `BTreeMap` already yields names in order, and a stable sort by count keeps that order
+    // among equal counts.
+    ordered.sort_by(|a, b| b.1.cmp(&a.1));
+    let list: Vec<String> = ordered
+        .iter()
+        .map(|(name, n)| format!("{n} {name}"))
+        .collect();
+    let mean = if painted == 0 {
+        "no painted pixels".to_string()
+    } else {
+        format!("mean luminance {}", (luminance_sum + painted / 2) / painted)
+    };
+    format!("({x}, {y}) {w}x{h}: {}; {mean}", list.join(", "))
 }
 
 #[cfg(test)]
@@ -748,13 +823,43 @@ mod tests {
         let before = c.hash();
         assert_eq!(
             run(&mut c, "probe", json!({"x":0,"y":0})),
-            Outcome::Observed("b".into())
+            Outcome::Observed("(0, 0) b luminance 17 hue 0 value 17".into())
         );
         assert_eq!(
             run(&mut c, "probe", json!({"x":1,"y":1})),
-            Outcome::Observed("empty".into())
+            Outcome::Observed("(1, 1) empty".into())
         );
         assert_eq!(c.hash(), before);
         assert!(!call("probe", json!({"x":0,"y":0})).mutates());
+    }
+
+    #[test]
+    fn probing_a_rectangle_counts_colours_and_averages_the_painted_ones() {
+        let mut c = canvas(3, 2);
+        run(&mut c, "rect", json!({"x":0,"y":0,"w":2,"h":2,"c":"b"}));
+        run(&mut c, "px", json!({"x":0,"y":0,"c":"c"}));
+        let seen = run(&mut c, "probe", json!({"x":0,"y":0,"w":3,"h":2}));
+        assert_eq!(
+            seen,
+            Outcome::Observed("(0, 0) 3x2: 3 b, 2 empty, 1 c; mean luminance 21".into())
+        );
+        let blank = run(&mut c, "probe", json!({"x":2,"y":0,"w":1,"h":2}));
+        assert_eq!(
+            blank,
+            Outcome::Observed("(2, 0) 1x2: 2 empty; no painted pixels".into())
+        );
+    }
+
+    #[test]
+    fn probe_refuses_half_a_rectangle_and_one_that_runs_off_the_canvas() {
+        let reason = |args: Value| parse("probe", &args).unwrap_err().reason();
+        assert_eq!(reason(json!({"x":0,"y":0,"w":2})), "bad_args");
+        assert_eq!(reason(json!({"x":0,"y":0,"w":0,"h":2})), "bad_args");
+        let mut c = canvas(3, 3);
+        let off = call("probe", json!({"x":2,"y":2,"w":2,"h":2}));
+        assert_eq!(
+            apply(&mut c, &palette(), &off).unwrap_err().reason(),
+            "out_of_bounds"
+        );
     }
 }

@@ -36,6 +36,40 @@ pub struct Colour {
     pub rgb: [u8; 3],
 }
 
+impl Colour {
+    /// How light the colour is, 0 to 255, by Rec. 709 weights. Integer arithmetic with rounding,
+    /// so the number is identical on every machine.
+    pub fn luminance(&self) -> u8 {
+        let [r, g, b] = self.rgb.map(u32::from);
+        ((2126 * r + 7152 * g + 722 * b + 5000) / 10_000) as u8
+    }
+
+    /// HSV value: the brightest channel, 0 to 255.
+    pub fn value(&self) -> u8 {
+        self.rgb.into_iter().max().unwrap_or(0)
+    }
+
+    /// HSV hue in whole degrees, 0 to 359, rounded down. A grey has no hue and reads as 0.
+    pub fn hue(&self) -> u16 {
+        let [r, g, b] = self.rgb.map(i32::from);
+        let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+        let span = max - min;
+        if span == 0 {
+            return 0;
+        }
+        // `div_euclid` rounds down, where `/` truncates toward zero. For the small negative
+        // numbers just below red that is the difference between 359 and 0.
+        let degrees = if max == r {
+            (60 * (g - b)).div_euclid(span)
+        } else if max == g {
+            120 + (60 * (b - r)).div_euclid(span)
+        } else {
+            240 + (60 * (r - g)).div_euclid(span)
+        };
+        degrees.rem_euclid(360) as u16
+    }
+}
+
 #[derive(Debug)]
 pub struct Palette {
     pub name: String,
@@ -142,6 +176,13 @@ impl Palette {
     pub fn ramp(&self, name: &str) -> Option<&[u8]> {
         self.ramps.get(name).map(Vec::as_slice)
     }
+
+    /// Every ramp, by name, in alphabetical order.
+    pub fn ramps(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        self.ramps
+            .iter()
+            .map(|(name, steps)| (name.as_str(), steps.as_slice()))
+    }
 }
 
 fn parse_hex(hex: &str) -> Option<[u8; 3]> {
@@ -193,6 +234,40 @@ mod tests {
     fn refuses_a_ramp_that_names_a_missing_colour() {
         let text = TINY.replace(r#"["a","b"]"#, r#"["a","zzz"]"#);
         assert!(matches!(Palette::from_json(&text), Err(Error::Palette(_))));
+    }
+
+    fn colour(hex: &str) -> Colour {
+        Colour {
+            name: "x".into(),
+            rgb: parse_hex(hex).unwrap(),
+        }
+    }
+
+    #[test]
+    fn luminance_is_zero_for_black_255_for_white_and_green_outweighs_blue() {
+        assert_eq!(colour("#000000").luminance(), 0);
+        assert_eq!(colour("#FFFFFF").luminance(), 255);
+        assert!(colour("#00FF00").luminance() > colour("#0000FF").luminance());
+    }
+
+    #[test]
+    fn hue_follows_the_colour_wheel_and_greys_have_none() {
+        assert_eq!(colour("#FF0000").hue(), 0);
+        assert_eq!(colour("#00FF00").hue(), 120);
+        assert_eq!(colour("#0000FF").hue(), 240);
+        assert_eq!(colour("#FFFF00").hue(), 60);
+        assert_eq!(colour("#FF00FF").hue(), 300);
+        assert_eq!(colour("#808080").hue(), 0);
+        assert_eq!(
+            colour("#FF0001").hue(),
+            359,
+            "just under red wraps round to the top"
+        );
+    }
+
+    #[test]
+    fn value_is_the_brightest_channel() {
+        assert_eq!(colour("#102030").value(), 0x30);
     }
 
     #[test]
