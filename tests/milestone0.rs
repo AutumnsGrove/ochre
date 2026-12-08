@@ -1,0 +1,464 @@
+//! Milestone 0's acceptance, from `docs/PLAN.md`, driven through the built binary.
+//!
+//! Each test runs `ochre` as a user would and reads what it printed and wrote. None of them
+//! trusts the library's own idea of success: determinism is byte equality of two log files,
+//! replay is a hash from a separate process, and the gate is shown failing on a real file.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use ochre::log::{Body, read_events};
+
+const PALETTE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/palettes/dusk-salvage.json");
+
+struct Ran {
+    code: i32,
+    stdout: String,
+    stderr: String,
+}
+
+impl Ran {
+    /// The value of a `key: value` line the binary printed.
+    fn field(&self, key: &str) -> String {
+        let prefix = format!("{key}: ");
+        self.stdout
+            .lines()
+            .find_map(|l| l.strip_prefix(&prefix))
+            .unwrap_or_else(|| panic!("no `{key}` line in:\n{}", self.stdout))
+            .to_string()
+    }
+}
+
+fn ochre(args: &[&str]) -> Ran {
+    let out = Command::new(env!("CARGO_BIN_EXE_ochre"))
+        .args(args)
+        .output()
+        .expect("the ochre binary should run");
+    Ran {
+        code: out.status.code().expect("exited normally"),
+        stdout: String::from_utf8(out.stdout).unwrap(),
+        stderr: String::from_utf8(out.stderr).unwrap(),
+    }
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ochre-it-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn s(path: &Path) -> &str {
+    path.to_str().unwrap()
+}
+
+/// Run a script file and return what it did. `fixed` stamps every event with time 0.
+fn run_script(dir: &Path, name: &str, script: &str, fixed: bool) -> (Ran, PathBuf, PathBuf) {
+    let script_path = dir.join(format!("{name}.script.json"));
+    let log = dir.join(format!("{name}.jsonl"));
+    let canvas = dir.join(format!("{name}.canvas.json"));
+    fs::write(&script_path, script).unwrap();
+    let mut args = vec![
+        "run",
+        "--script",
+        s(&script_path),
+        "--palette",
+        PALETTE,
+        "--log",
+        s(&log),
+        "--canvas-out",
+        s(&canvas),
+    ];
+    if fixed {
+        args.extend(["--fixed-clock", "0"]);
+    }
+    (ochre(&args), log, canvas)
+}
+
+fn replay(log: &Path, canvas_out: &Path) -> Ran {
+    ochre(&[
+        "replay",
+        "--log",
+        s(log),
+        "--palette",
+        PALETTE,
+        "--canvas-out",
+        s(canvas_out),
+    ])
+}
+
+/// A 16x16 sitting from a list of steps, each given as raw JSON.
+fn script(config: &str, steps: &[&str]) -> String {
+    format!(
+        r#"{{"sitting":"s-test","persona":"scripted","brief":"test","canvas":{{"width":16,"height":16}},
+            "config":{config},"steps":[{}]}}"#,
+        steps.join(",")
+    )
+}
+
+fn px(x: u32, y: u32, c: &str) -> String {
+    format!(r#"{{"tool":"px","args":{{"x":{x},"y":{y},"c":"{c}"}}}}"#)
+}
+
+fn step(calls: &[&str]) -> String {
+    format!(r#"{{"calls":[{}]}}"#, calls.join(","))
+}
+
+const UNDO: &str = r#"{"tool":"undo"}"#;
+const DONE: &str = r#"{"tool":"done"}"#;
+
+fn events_of(log: &Path) -> Vec<Body> {
+    read_events(&fs::read_to_string(log).unwrap())
+        .unwrap()
+        .into_iter()
+        .map(|e| e.body)
+        .collect()
+}
+
+fn fixture(name: &str) -> String {
+    fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name),
+    )
+    .unwrap()
+}
+
+// --- 1. Determinism ---------------------------------------------------------------------
+
+#[test]
+fn the_same_script_twice_gives_the_same_canvas_and_the_same_log_bytes() {
+    let dir = scratch("determinism");
+    let text = fixture("basic.json");
+    let (a, log_a, canvas_a) = run_script(&dir, "a", &text, true);
+    let (b, log_b, canvas_b) = run_script(&dir, "b", &text, true);
+
+    assert_eq!(a.code, 0, "{}", a.stderr);
+    assert_eq!(a.field("canvas_hash"), b.field("canvas_hash"));
+    assert_eq!(fs::read(&canvas_a).unwrap(), fs::read(&canvas_b).unwrap());
+    // With a fixed clock nothing in the log varies, so the files are identical.
+    assert_eq!(fs::read(&log_a).unwrap(), fs::read(&log_b).unwrap());
+}
+
+#[test]
+fn the_canvas_hash_does_not_depend_on_the_clock() {
+    let dir = scratch("clock");
+    let text = fixture("basic.json");
+    let (fixed, _, _) = run_script(&dir, "fixed", &text, true);
+    let (system, _, _) = run_script(&dir, "system", &text, false);
+    assert_eq!(fixed.field("canvas_hash"), system.field("canvas_hash"));
+}
+
+// --- 2. Replay --------------------------------------------------------------------------
+
+#[test]
+fn replay_from_the_log_alone_matches_the_live_canvas() {
+    let dir = scratch("replay");
+    let (live, log, live_canvas) = run_script(&dir, "live", &fixture("basic.json"), true);
+    let replayed_canvas = dir.join("replayed.canvas.json");
+    let replayed = replay(&log, &replayed_canvas);
+
+    assert_eq!(replayed.code, 0, "{}", replayed.stderr);
+    assert_eq!(replayed.field("canvas_hash"), live.field("canvas_hash"));
+    assert_eq!(replayed.field("complete"), "true");
+    // Not only the hash: the whole pixel buffer.
+    assert_eq!(
+        fs::read(&live_canvas).unwrap(),
+        fs::read(&replayed_canvas).unwrap()
+    );
+}
+
+#[test]
+fn a_tampered_digest_is_caught_at_the_op_it_belongs_to() {
+    let dir = scratch("tamper");
+    let (_, log, _) = run_script(&dir, "t", &fixture("basic.json"), true);
+    let text = fs::read_to_string(&log).unwrap();
+    let digest = text
+        .lines()
+        .nth(2)
+        .unwrap()
+        .split(r#""digest":""#)
+        .nth(1)
+        .unwrap()[..64]
+        .to_string();
+    fs::write(&log, text.replace(&digest, &"0".repeat(64))).unwrap();
+
+    let ran = replay(&log, &dir.join("out.json"));
+    assert_eq!(ran.code, 2);
+    assert!(ran.stderr.contains("op seq 2"), "{}", ran.stderr);
+}
+
+#[test]
+fn a_log_with_a_line_removed_is_refused() {
+    let dir = scratch("gap");
+    let (_, log, _) = run_script(&dir, "g", &fixture("basic.json"), true);
+    let text = fs::read_to_string(&log).unwrap();
+    let without_third: String = text
+        .lines()
+        .enumerate()
+        .filter(|(i, _)| *i != 2)
+        .map(|(_, l)| format!("{l}\n"))
+        .collect();
+    fs::write(&log, without_third).unwrap();
+
+    let ran = replay(&log, &dir.join("out.json"));
+    assert_eq!(ran.code, 2);
+    assert!(ran.stderr.contains("gap"), "{}", ran.stderr);
+}
+
+#[test]
+fn a_log_is_never_overwritten_by_a_second_sitting() {
+    let dir = scratch("clobber");
+    let text = fixture("basic.json");
+    let (first, log, _) = run_script(&dir, "same", &text, true);
+    assert_eq!(first.code, 0);
+    let before = fs::read(&log).unwrap();
+    let (second, _, _) = run_script(&dir, "same", &text, true);
+    assert_eq!(second.code, 2);
+    assert_eq!(fs::read(&log).unwrap(), before);
+}
+
+// --- 3. Undo ----------------------------------------------------------------------------
+
+#[test]
+fn undo_leaves_the_canvas_as_it_was_before_the_undone_op() {
+    let dir = scratch("undo-before");
+    let (a, b) = (px(0, 0, "rust"), px(1, 1, "deep"));
+    let with_undo = script("{}", &[&step(&[&a, &b, UNDO, DONE])]);
+    let without = script("{}", &[&step(&[&a, DONE])]);
+
+    let (undone, log, _) = run_script(&dir, "undone", &with_undo, true);
+    let (never, _, _) = run_script(&dir, "never", &without, true);
+    assert_eq!(undone.field("canvas_hash"), never.field("canvas_hash"));
+
+    let replayed = replay(&log, &dir.join("r.json"));
+    assert_eq!(replayed.field("canvas_hash"), never.field("canvas_hash"));
+    assert_eq!(replayed.field("ops_undone"), "1");
+}
+
+#[test]
+fn work_after_an_undo_lands_on_the_state_before_the_undone_op() {
+    let dir = scratch("undo-then-more");
+    let (a, b, c) = (px(0, 0, "rust"), px(1, 1, "deep"), px(2, 2, "rust-lit"));
+    let with_undo = script("{}", &[&step(&[&a, &b, UNDO, &c, DONE])]);
+    let without = script("{}", &[&step(&[&a, &c, DONE])]);
+
+    let (undone, log, _) = run_script(&dir, "undone", &with_undo, true);
+    let (never, _, _) = run_script(&dir, "never", &without, true);
+    assert_eq!(undone.field("canvas_hash"), never.field("canvas_hash"));
+    assert_eq!(
+        replay(&log, &dir.join("r.json")).field("canvas_hash"),
+        never.field("canvas_hash")
+    );
+}
+
+#[test]
+fn a_second_consecutive_undo_is_refused_logged_and_does_not_fire() {
+    let dir = scratch("undo-twice");
+    let (a, b) = (px(0, 0, "rust"), px(1, 1, "deep"));
+    let twice = script("{}", &[&step(&[&a, &b, UNDO, UNDO, DONE])]);
+    let once = script("{}", &[&step(&[&a, &b, UNDO, DONE])]);
+
+    let (second, log, _) = run_script(&dir, "twice", &twice, true);
+    let (first, _, _) = run_script(&dir, "once", &once, true);
+    // The refused undo changed nothing: same canvas as a single undo.
+    assert_eq!(second.field("canvas_hash"), first.field("canvas_hash"));
+
+    let bodies = events_of(&log);
+    let undos = bodies
+        .iter()
+        .filter(|b| matches!(b, Body::Undo { .. }))
+        .count();
+    assert_eq!(undos, 1, "the second undo must not fire");
+    assert!(bodies.iter().any(|b| matches!(
+        b,
+        Body::Refused { tool, reason, .. } if tool == "undo" && reason == "undo_needs_new_op"
+    )));
+    assert_eq!(replay(&log, &dir.join("r.json")).code, 0);
+}
+
+#[test]
+fn undo_is_available_again_after_a_new_op() {
+    let dir = scratch("undo-again");
+    let (a, b, c) = (px(0, 0, "rust"), px(1, 1, "deep"), px(2, 2, "rust-lit"));
+    let text = script("{}", &[&step(&[&a, &b, UNDO, &c, UNDO, DONE])]);
+    let only_a = script("{}", &[&step(&[&a, DONE])]);
+
+    let (ran, log, _) = run_script(&dir, "again", &text, true);
+    let (expected, _, _) = run_script(&dir, "expected", &only_a, true);
+    assert_eq!(ran.field("canvas_hash"), expected.field("canvas_hash"));
+    assert_eq!(
+        events_of(&log)
+            .iter()
+            .filter(|b| matches!(b, Body::Undo { .. }))
+            .count(),
+        2
+    );
+    assert_eq!(
+        replay(&log, &dir.join("r.json")).field("canvas_hash"),
+        expected.field("canvas_hash")
+    );
+}
+
+#[test]
+fn with_the_toggle_off_undo_answers_with_a_refusal_and_changes_nothing() {
+    let dir = scratch("undo-off");
+    let (a, b) = (px(0, 0, "rust"), px(1, 1, "deep"));
+    let off = script(r#"{"undo_enabled":false}"#, &[&step(&[&a, &b, UNDO, DONE])]);
+    let plain = script("{}", &[&step(&[&a, &b, DONE])]);
+
+    let (ran, log, _) = run_script(&dir, "off", &off, true);
+    let (expected, _, _) = run_script(&dir, "plain", &plain, true);
+    assert_eq!(ran.field("canvas_hash"), expected.field("canvas_hash"));
+    assert!(events_of(&log).iter().any(|b| matches!(
+        b,
+        Body::Refused { tool, reason, .. } if tool == "undo" && reason == "undo_disabled"
+    )));
+}
+
+#[test]
+fn undo_with_nothing_painted_is_refused() {
+    let dir = scratch("undo-empty");
+    let (_, log, _) = run_script(&dir, "e", &script("{}", &[&step(&[UNDO, DONE])]), true);
+    assert!(events_of(&log).iter().any(|b| matches!(
+        b,
+        Body::Refused { reason, .. } if reason == "nothing_to_undo"
+    )));
+}
+
+// --- 4. The gate bites ------------------------------------------------------------------
+
+fn canvas_json(pixels: &[u8]) -> String {
+    format!(r#"{{"width":2,"height":2,"pixels":{pixels:?}}}"#)
+}
+
+#[test]
+fn one_off_palette_pixel_fails_the_gate_with_c1() {
+    let dir = scratch("gate");
+    let broken = dir.join("broken.json");
+    // Index 200 is not one of the palette's 58 colours, and is not the empty marker (255).
+    fs::write(&broken, canvas_json(&[0, 1, 200, 255])).unwrap();
+
+    let ran = ochre(&["gate", "--canvas", s(&broken), "--palette", PALETTE]);
+    assert_eq!(ran.code, 1);
+    assert!(
+        ran.stdout.contains("C1 palette conformance: FAIL (1)"),
+        "{}",
+        ran.stdout
+    );
+    assert_eq!(ran.field("passed"), "false");
+}
+
+#[test]
+fn a_clean_canvas_passes_the_same_gate() {
+    let dir = scratch("gate-clean");
+    let clean = dir.join("clean.json");
+    fs::write(&clean, canvas_json(&[0, 1, 57, 255])).unwrap();
+
+    let ran = ochre(&["gate", "--canvas", s(&clean), "--palette", PALETTE]);
+    assert_eq!(ran.code, 0, "{}", ran.stdout);
+    assert_eq!(ran.field("passed"), "true");
+}
+
+// --- The rest of the loop ---------------------------------------------------------------
+
+#[test]
+fn a_refused_call_is_an_event_and_the_sitting_goes_on() {
+    let dir = scratch("refusals");
+    let text = script(
+        "{}",
+        &[&step(&[
+            &px(0, 0, "no-such-colour"),
+            &px(99, 0, "rust"),
+            r#"{"tool":"fill"}"#,
+            r#"{"tool":"px","args":{"x":0,"y":0,"colour":"rust"}}"#,
+            &px(0, 0, "rust"),
+            DONE,
+        ])],
+    );
+    let (ran, log, _) = run_script(&dir, "r", &text, true);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+
+    let reasons: Vec<String> = events_of(&log)
+        .into_iter()
+        .filter_map(|b| match b {
+            Body::Refused { reason, .. } => Some(reason),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            "unknown_colour",
+            "out_of_bounds",
+            "unknown_tool",
+            "bad_args"
+        ]
+    );
+    assert_eq!(replay(&log, &dir.join("r.json")).code, 0);
+}
+
+#[test]
+fn a_burst_of_notes_is_drained_three_per_step() {
+    let dir = scratch("queue");
+    let burst = r#"{"notes":["one","two","three","four","five"]}"#;
+    let text = script("{}", &[burst, r#"{}"#, &step(&[DONE])]);
+    let (ran, log, _) = run_script(&dir, "q", &text, true);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+
+    let consumed: Vec<(u64, u32)> = events_of(&log)
+        .into_iter()
+        .filter_map(|b| match b {
+            Body::Steer { note, step, .. } => Some((note, step)),
+            _ => None,
+        })
+        .collect();
+    // FIFO, three on the first step, the other two on the next.
+    assert_eq!(consumed, [(1, 1), (2, 1), (3, 1), (4, 2), (5, 2)]);
+}
+
+#[test]
+fn a_step_with_no_calls_is_logged_with_what_the_painter_said() {
+    let dir = scratch("empty");
+    let text = script("{}", &[r#"{"text":"hmm, the lid"}"#, &step(&[DONE])]);
+    let (_, log, _) = run_script(&dir, "e", &text, true);
+    assert!(events_of(&log).iter().any(|b| matches!(
+        b,
+        Body::EmptyStep { text, .. } if text == "hmm, the lid"
+    )));
+}
+
+#[test]
+fn max_steps_bounds_a_sitting_and_the_painter_running_out_ends_it() {
+    let dir = scratch("bounds");
+    let idle = r#"{"text":"."}"#;
+    let (capped, _, _) = run_script(
+        &dir,
+        "capped",
+        &script(r#"{"max_steps":3}"#, &[idle, idle, idle, idle, idle]),
+        true,
+    );
+    assert_eq!(capped.field("ended"), "max_steps");
+    assert_eq!(capped.field("steps"), "3");
+
+    let (short, _, _) = run_script(&dir, "short", &script("{}", &[idle]), true);
+    assert_eq!(short.field("ended"), "painter_exhausted");
+}
+
+#[test]
+fn the_gate_runs_during_the_sitting_and_not_only_at_the_end() {
+    // A check that only runs at the end is a post-mortem, so one must appear mid-sitting. The
+    // tools only paint on-palette, so it reports no failures; C1's failure is shown in the gate tests.
+    let dir = scratch("check");
+    let text = script(
+        r#"{"check_every":1}"#,
+        &[&step(&[&px(0, 0, "rust")]), &step(&[DONE])],
+    );
+    let (_, log, _) = run_script(&dir, "c", &text, true);
+    let checks = events_of(&log)
+        .into_iter()
+        .filter(|b| matches!(b, Body::Check { failures, .. } if failures.is_empty()))
+        .count();
+    assert_eq!(checks, 1);
+}

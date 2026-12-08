@@ -1,0 +1,17 @@
+{
+  "sitting": "s-basic",
+  "persona": "scripted",
+  "brief": "a 16x16 crate, to prove the loop",
+  "canvas": { "width": 16, "height": 16 },
+  "config": { "max_steps": 20, "check_every": 2 },
+  "steps": [
+    { "calls": [ { "tool": "rect", "args": { "x": 0, "y": 0, "w": 16, "h": 16, "c": "rust-dark" } } ] },
+    { "notes": ["the planks want to read as vertical"],
+      "calls": [ { "tool": "rect", "args": { "x": 1, "y": 1, "w": 14, "h": 14, "c": "rust" } } ] },
+    { "calls": [ { "tool": "px", "args": { "x": 7, "y": 7, "c": "deep" } }, { "tool": "undo" } ] },
+    { "calls": [ { "tool": "px", "args": { "x": 3, "y": 3, "c": "not-a-colour" } },
+                 { "tool": "probe", "args": { "x": 1, "y": 1 } } ] },
+    { "text": "thinking about the lid" },
+    { "calls": [ { "tool": "rect", "args": { "x": 7, "y": 1, "w": 2, "h": 14, "c": "rust-lit" } }, { "tool": "done" } ] }
+  ]
+}
