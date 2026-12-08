@@ -117,10 +117,13 @@ assets, [`crate-01`](../assets/crate-01) (16×16) and [`cart-01`](../assets/cart
 script in `scripts/` and checked by a test that regenerates it. A published asset appears in `assets/` with every
 provenance field filled. The palette is `final` because of the crate (K43).
 
-**Not done, and not mine to do:** the crate and the cart pass the gate and look right *to the agent that painted them*,
-which is not the same as recognisable to you. Their first drafts passed the gate and did not read: a dark outline that
-matched the ground, then a wheel whose spokes looked like a face. Your judgement is O14. The limits are proposals from
-two assets (O13, O14), and C4 has only been shown on synthetic bodies, since there is no actor yet.
+**Her judgement, 2026-12-08**, after looking at the zoom and frame pictures of both: *"oh these both look super cute!
+this is great."* Those are her words and the only claim made on her behalf. The assets' first drafts passed the gate
+and did not read (a dark outline that matched the ground, then a wheel whose spokes looked like a face), which is why a
+passing gate was never treated as the verdict.
+
+**Still open:** the limits are proposals from two assets and she has not weighed in on them or on how C5 is measured
+(O13, O14), and C4 has only been shown on synthetic bodies, since there is no actor yet.
 
 ---
 
