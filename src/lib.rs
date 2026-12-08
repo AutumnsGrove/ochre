@@ -9,6 +9,7 @@ pub mod gate;
 pub mod hash;
 pub mod layout;
 pub mod log;
+pub mod observe;
 pub mod painter;
 pub mod palette;
 pub mod prompt;

@@ -16,6 +16,7 @@ use crate::gate::{self, CheckResult};
 use crate::hash::sha256_hex;
 use crate::layout::Layout;
 use crate::log::{Body, CanvasSpec, LogWriter, PaletteRef};
+use crate::observe;
 use crate::painter::{Painter, RawCall, ScriptStep};
 use crate::palette::Palette;
 use crate::prompt::{self, PromptInput};
@@ -110,13 +111,42 @@ impl Queue {
     }
 }
 
+/// How many of its own most recent log lines `read log` shows.
+const READ_LOG_LINES: usize = 20;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoteArgs {
+    text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadArgs {
+    what: String,
+}
+
+fn parse_args<T: for<'de> Deserialize<'de>>(
+    tool: &str,
+    args: &Value,
+) -> std::result::Result<T, Refusal> {
+    serde_json::from_value(args.clone())
+        .map_err(|e| Refusal::BadArgs(format!("`{tool}` arguments: {e}")))
+}
+
 /// The one-step undo record: the most recent op, and the pixels it overwrote.
 type PendingUndo = (u64, Vec<(usize, u8)>);
 
 struct Sitting<'a, W: Write> {
+    definition: &'a Definition,
     palette: &'a Palette,
+    layout: Option<&'a Layout>,
     log: &'a mut LogWriter<W>,
     canvas: Canvas,
+    /// Check ids that failed the last time the gate ran, by the loop or by the painter.
+    failing: Vec<String>,
+    /// What the painter has written to itself with `note`, oldest first.
+    journal: Vec<String>,
     undo_enabled: bool,
     /// `Some` only while there is an op that `undo` may revert.
     pending_undo: Option<PendingUndo>,
@@ -146,9 +176,13 @@ pub fn run<W: Write>(
 
     let brief_hash = sha256_hex(&[definition.brief.as_bytes()]);
     let mut sitting = Sitting {
+        definition,
         palette,
+        layout,
         log,
         canvas: Canvas::blank(definition.canvas.width, definition.canvas.height)?,
+        failing: Vec::new(),
+        journal: Vec::new(),
         undo_enabled: config.undo_enabled,
         pending_undo: None,
         just_undone: false,
@@ -170,7 +204,6 @@ pub fn run<W: Write>(
     })?;
 
     let mut queue = Queue::default();
-    let mut failing: Vec<String> = Vec::new();
     let mut step = 0;
 
     // `loop` is an expression: the value of the `break` is how the sitting ended.
@@ -205,7 +238,7 @@ pub fn run<W: Write>(
             step,
             max_steps: config.max_steps,
             notes: &note_refs,
-            failures: &failing,
+            failures: &sitting.failing,
         });
         sitting.log.append(Body::Step {
             step,
@@ -237,13 +270,7 @@ pub fn run<W: Write>(
         }
 
         if config.check_every > 0 && step % config.check_every == 0 {
-            let results = gate::run(&sitting.canvas, palette, layout);
-            failing = gate::failures(&results);
-            sitting.log.append(Body::Check {
-                step,
-                failures: failing.clone(),
-                results,
-            })?;
+            sitting.check(step)?;
         }
     };
 
@@ -277,9 +304,134 @@ impl<W: Write> Sitting<'_, W> {
                 return Ok(true);
             }
             "undo" => self.undo()?,
+            "note" => self.note(&call.args)?,
+            "read" => self.read(&call.args)?,
+            // These three take no arguments, and one that is given some is refused rather than
+            // ignored: an argument that does nothing is a painter that believes it did something.
+            "check" => {
+                if self.expect_no_args("check", &call.args)? {
+                    self.check(step)?;
+                }
+            }
+            "palette" => {
+                if self.expect_no_args("palette", &call.args)? {
+                    let text = observe::describe_palette(self.palette);
+                    self.observed("palette", &call.args, &text)?;
+                }
+            }
+            "canvas" => {
+                if self.expect_no_args("canvas", &call.args)? {
+                    let text = observe::describe_canvas(&self.canvas, self.palette);
+                    self.observed("canvas", &call.args, &text)?;
+                }
+            }
             name => self.tool(name, &call.args)?,
         }
         Ok(false)
+    }
+
+    /// Run the gate now and log the result. The loop does this on a timer and the painter can
+    /// do it on demand with `check`; either way it is the same event, so a reader of the log
+    /// sees one kind of record however the gate came to run.
+    fn check(&mut self, step: u32) -> Result<()> {
+        let results = gate::run(&self.canvas, self.palette, self.layout);
+        self.failing = gate::failures(&results);
+        self.log.append(Body::Check {
+            step,
+            failures: self.failing.clone(),
+            results,
+        })?;
+        Ok(())
+    }
+
+    /// Log a read-only observation: what was asked, and a hash of what the painter was shown.
+    fn observed(&mut self, tool: &str, args: &Value, text: &str) -> Result<()> {
+        self.log.append(Body::Read {
+            tool: tool.to_string(),
+            args: args.clone(),
+            digest: sha256_hex(&[text.as_bytes()]),
+        })?;
+        Ok(())
+    }
+
+    /// `true` if no arguments were given. Otherwise logs a refusal and returns `false`.
+    fn expect_no_args(&mut self, tool: &str, args: &Value) -> Result<bool> {
+        let empty = args.is_null() || args.as_object().is_some_and(|o| o.is_empty());
+        if !empty {
+            self.refuse(
+                tool,
+                &Refusal::BadArgs(format!("`{tool}` takes no arguments")),
+            )?;
+        }
+        Ok(empty)
+    }
+
+    fn note(&mut self, args: &Value) -> Result<()> {
+        match parse_args::<NoteArgs>("note", args) {
+            Ok(a) if !a.text.trim().is_empty() => {
+                self.journal.push(a.text.clone());
+                self.log.append(Body::Note { text: a.text })?;
+                Ok(())
+            }
+            Ok(_) => self.refuse(
+                "note",
+                &Refusal::BadArgs("`note` needs some text".to_string()),
+            ),
+            Err(refusal) => self.refuse("note", &refusal),
+        }
+    }
+
+    /// `read`: the painter reading its own inputs. Plain text, hashed into the log.
+    fn read(&mut self, args: &Value) -> Result<()> {
+        let what = match parse_args::<ReadArgs>("read", args) {
+            Ok(a) => a.what,
+            Err(refusal) => return self.refuse("read", &refusal),
+        };
+        let text = match what.as_str() {
+            "brief" if self.definition.brief.is_empty() => "(the brief is empty)".to_string(),
+            "brief" => self.definition.brief.clone(),
+            "this" => self.describe_sitting(),
+            "journal" if self.journal.is_empty() => "(the journal is empty)".to_string(),
+            "journal" => self
+                .journal
+                .iter()
+                .enumerate()
+                .map(|(i, line)| format!("{}. {line}", i + 1))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            "log" => self.log.tail(READ_LOG_LINES).join("\n"),
+            // Listing published assets needs `publish`, which does not exist yet. Say so, rather
+            // than answer "none" and be wrong the day one is published.
+            "assets" => {
+                return self.refuse(
+                    "read",
+                    &Refusal::Unsupported("`read assets` is not available yet".to_string()),
+                );
+            }
+            other => {
+                return self.refuse(
+                    "read",
+                    &Refusal::BadArgs(format!(
+                        "`read` what must be brief, assets, this, journal or log, not `{other}`"
+                    )),
+                );
+            }
+        };
+        self.observed("read", args, &text)
+    }
+
+    fn describe_sitting(&self) -> String {
+        let d = self.definition;
+        format!(
+            "sitting {}\npersona {}\n{}\nmax_steps {}, undo {}, check every {} steps\nlayout: {}",
+            d.sitting,
+            d.persona,
+            observe::describe_canvas(&self.canvas, self.palette),
+            d.config.max_steps,
+            if d.config.undo_enabled { "on" } else { "off" },
+            d.config.check_every,
+            if self.layout.is_some() { "yes" } else { "none" },
+        )
     }
 
     fn tool(&mut self, name: &str, args: &Value) -> Result<()> {
