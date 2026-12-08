@@ -1,7 +1,7 @@
 {
   "name": "dusk-salvage",
-  "version": 2,
-  "status": "PROPOSAL",
+  "version": 3,
+  "status": "final",
   "note": "eleven ramps, grown from the s3 sheet, with green and orange opened up",
   "colours": [
     {

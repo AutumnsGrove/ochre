@@ -1,13 +1,15 @@
 # Palettes
 
-**Approved in review on 2026-12-07 — "this looks excellent!" — and still `PROPOSAL` until a crate proves it** (K33). The
-first crate painted against this sheet that passes C1–C5 flips the status and bumps the version. Rig owns the canonical
-palette (`rig/palettes/dusk-salvage.json`); this is a vendored copy so the studio works offline and so the format can be
-exported to other tools.
+**Approved in review on 2026-12-07 — "this looks excellent!" — and `final` since 2026-12-08, version 3** (K33). The first
+crate painted against this sheet (`assets/crate-01`) passed every check that applies to a prop, which is what K33 said
+would flip the status. Not one colour changed: version 2 to 3 and `PROPOSAL` to `final` are the only edits. Rig owns the
+canonical palette (`rig/palettes/dusk-salvage.json`) and this is a vendored copy, so Rig's copy needs the same two
+lines; Ochre does not edit Rig.
 
-Ochre may run a sitting against a palette whose `status` is not `"final"`. The manifest records the palette name and
-version, so an asset painted against a proposal is identifiable as one. That is the only place painting against a
-stand-in is acceptable, and it is acceptable only because it is recorded.
+Ochre may run a sitting against a palette whose `status` is not `"final"`. The manifest records the palette name,
+version and hash, so an asset painted against a proposal is identifiable as one: `assets/crate-01` and `assets/cart-01`
+say version 2, which was the proposal. That is the only place painting against a stand-in is acceptable, and it is
+acceptable only because it is recorded.
 
 ## The shape
 
@@ -39,7 +41,7 @@ colours becomes a check rather than a matter of taste (see O10 in [`DECISIONS.md
 {
   "name": "dusk-salvage",
   "version": 2,
-  "status": "PROPOSAL",             // PROPOSAL until she says otherwise
+  "status": "final",                // PROPOSAL until a crate proves it (K33), then final
   "colours": [ { "name": "deep", "hex": "#151A24" } ],
   "ramps":   { "stone": ["deep", "shadow", "cool", "steel", "steel-lit", "pale"] },
   "roles":   { "structure": ["stone", "metal", "plaster"], "light": ["light"] }
