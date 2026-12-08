@@ -4,6 +4,7 @@
 //! sitting can never overwrite an earlier one. Events are written and flushed before the loop
 //! moves on, because a log that lags the canvas is a log that can lie after a crash.
 
+use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -123,6 +124,9 @@ pub enum Body {
         failures: Vec<String>,
         results: Vec<CheckResult>,
     },
+    /// A line the painter wrote to its own journal, for later steps or later sittings.
+    #[serde(rename = "note")]
+    Note { text: String },
     /// The painter said it is finished. The gate still decides whether it is.
     #[serde(rename = "done")]
     Done { step: u32 },
@@ -137,10 +141,16 @@ pub enum Body {
     },
 }
 
+/// How many of the most recent lines a `LogWriter` keeps in memory for `read log`.
+const TAIL: usize = 50;
+
 pub struct LogWriter<W: Write> {
     out: W,
     next_seq: u64,
     clock: Clock,
+    /// The last `TAIL` lines written, so the painter can read its own recent history without
+    /// the writer ever reading the file back.
+    recent: VecDeque<String>,
 }
 
 impl LogWriter<File> {
@@ -170,6 +180,7 @@ impl<W: Write> LogWriter<W> {
             out,
             next_seq: 0,
             clock,
+            recent: VecDeque::with_capacity(TAIL),
         }
     }
 
@@ -190,7 +201,17 @@ impl<W: Write> LogWriter<W> {
             .and_then(|()| self.out.flush())
             .map_err(|e| Error::io("cannot write to the log", e))?;
         self.next_seq += 1;
+        if self.recent.len() == TAIL {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(line);
         Ok(seq)
+    }
+
+    /// The last `n` lines written (at most `TAIL`), oldest first.
+    pub fn tail(&self, n: usize) -> Vec<&str> {
+        let skip = self.recent.len().saturating_sub(n);
+        self.recent.iter().skip(skip).map(String::as_str).collect()
     }
 
     pub fn into_inner(self) -> W {
