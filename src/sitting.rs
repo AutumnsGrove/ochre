@@ -1,0 +1,343 @@
+//! The loop: one sitting, from `sitting.start` to `sitting.end`.
+//!
+//! The order follows `docs/SPEC.md` § The loop. The thing to keep in mind while reading is that
+//! every branch writes to the log, including the ones that do nothing: a refusal, an empty step
+//! and a refused undo are events, because the log records what happened, not what was meant.
+
+use std::collections::VecDeque;
+use std::io::Write;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::canvas::Canvas;
+use crate::error::{Error, Result};
+use crate::gate::{self, CheckResult};
+use crate::hash::sha256_hex;
+use crate::log::{Body, CanvasSpec, LogWriter, PaletteRef};
+use crate::painter::{Painter, RawCall, ScriptStep};
+use crate::palette::Palette;
+use crate::prompt::{self, PromptInput};
+use crate::tools::{self, Outcome, Refusal};
+
+/// Written into every log, because K23 says the artefact must not imply more than it delivers.
+const REPRODUCES: &str = "canvas, ops, decisions, queue and gate results; not the model";
+
+/// The settings of a sitting. All of them are logged with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+// A script may set only the fields it cares about; the rest come from `Default` below.
+#[serde(default)]
+pub struct Config {
+    /// A sitting that loops forever is a runaway bill, so it is bounded and the bound is logged.
+    pub max_steps: u32,
+    /// The undo toggle (K3). Off, `undo` still answers, with a refusal.
+    pub undo_enabled: bool,
+    /// Run the gate after every this-many steps. 0 means only at the end.
+    pub check_every: u32,
+    /// Most steering notes a single step may consume, so a burst cannot drown the brief.
+    pub queue_cap: usize,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            max_steps: 100,
+            undo_enabled: true,
+            check_every: 5,
+            queue_cap: 3,
+        }
+    }
+}
+
+/// The immutable inputs of a sitting (K20): none of this changes once the sitting starts.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Definition {
+    pub sitting: String,
+    pub persona: String,
+    #[serde(default)]
+    pub brief: String,
+    pub canvas: CanvasSpec,
+    #[serde(default)]
+    pub config: Config,
+}
+
+/// A scripted sitting file: a definition plus what the scripted painter does at each step.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Script {
+    #[serde(flatten)]
+    pub definition: Definition,
+    #[serde(default)]
+    pub steps: Vec<ScriptStep>,
+}
+
+impl Script {
+    pub fn from_json(text: &str) -> Result<Script> {
+        serde_json::from_str(text).map_err(|e| Error::json("script is not a valid sitting", e))
+    }
+}
+
+/// How a sitting ended.
+#[derive(Debug)]
+pub struct Finished {
+    pub canvas: Canvas,
+    pub passed: bool,
+    /// `done`, `max_steps` or `painter_exhausted`.
+    pub reason: &'static str,
+    pub steps: u32,
+    pub results: Vec<CheckResult>,
+}
+
+/// The steering queue: FIFO, drained and never peeked (spec § The steering queue).
+#[derive(Default)]
+struct Queue {
+    waiting: VecDeque<(u64, String)>,
+    next_id: u64,
+}
+
+impl Queue {
+    fn push(&mut self, text: String) {
+        self.next_id += 1;
+        self.waiting.push_back((self.next_id, text));
+    }
+
+    fn drain(&mut self, cap: usize) -> Vec<(u64, String)> {
+        let take = cap.min(self.waiting.len());
+        self.waiting.drain(..take).collect()
+    }
+}
+
+/// The one-step undo record: the most recent op, and the pixels it overwrote.
+type PendingUndo = (u64, Vec<(usize, u8)>);
+
+struct Sitting<'a, W: Write> {
+    palette: &'a Palette,
+    log: &'a mut LogWriter<W>,
+    canvas: Canvas,
+    undo_enabled: bool,
+    /// `Some` only while there is an op that `undo` may revert.
+    pending_undo: Option<PendingUndo>,
+    /// True from an undo until the next op. It is what tells "nothing to undo yet" apart from
+    /// "you already used your undo", which have different refusal reasons.
+    just_undone: bool,
+}
+
+pub fn run<W: Write>(
+    definition: &Definition,
+    painter: &mut dyn Painter,
+    palette: &Palette,
+    log: &mut LogWriter<W>,
+) -> Result<Finished> {
+    let config = &definition.config;
+    if config.queue_cap == 0 {
+        // Otherwise a note would be accepted and then never consumed.
+        return Err(Error::Script("queue_cap must be at least 1".into()));
+    }
+
+    let brief_hash = sha256_hex(&[definition.brief.as_bytes()]);
+    let mut sitting = Sitting {
+        palette,
+        log,
+        canvas: Canvas::blank(definition.canvas.width, definition.canvas.height)?,
+        undo_enabled: config.undo_enabled,
+        pending_undo: None,
+        just_undone: false,
+    };
+
+    sitting.log.append(Body::SittingStart {
+        sitting: definition.sitting.clone(),
+        brief: brief_hash.clone(),
+        persona: definition.persona.clone(),
+        palette: PaletteRef {
+            name: palette.name.clone(),
+            version: palette.version,
+            hash: palette.hash.clone(),
+        },
+        canvas: definition.canvas.clone(),
+        config: config.clone(),
+        reproduces: REPRODUCES.to_string(),
+    })?;
+
+    let mut queue = Queue::default();
+    let mut failing: Vec<String> = Vec::new();
+    let mut step = 0;
+
+    // `loop` is an expression: the value of the `break` is how the sitting ended.
+    let reason = loop {
+        if step >= config.max_steps {
+            break "max_steps";
+        }
+        step += 1;
+
+        for text in painter.arrivals(step) {
+            queue.push(text);
+        }
+        let notes = queue.drain(config.queue_cap);
+        for (id, text) in &notes {
+            sitting.log.append(Body::Steer {
+                note: *id,
+                text: text.clone(),
+                step,
+            })?;
+        }
+
+        let note_refs: Vec<(u64, &str)> = notes.iter().map(|(id, t)| (*id, t.as_str())).collect();
+        let canvas_hash = sitting.canvas.hash();
+        let prompt = prompt::build(&PromptInput {
+            persona: &definition.persona,
+            brief_hash: &brief_hash,
+            palette_name: &palette.name,
+            palette_version: palette.version,
+            canvas_width: sitting.canvas.width(),
+            canvas_height: sitting.canvas.height(),
+            canvas_hash: &canvas_hash,
+            step,
+            max_steps: config.max_steps,
+            notes: &note_refs,
+            failures: &failing,
+        });
+        sitting.log.append(Body::Step {
+            step,
+            prompt_hash: sha256_hex(&[prompt.as_bytes()]),
+            notes: notes.iter().map(|(id, _)| *id).collect(),
+        })?;
+
+        let Some(reply) = painter.step(step, &prompt) else {
+            break "painter_exhausted";
+        };
+
+        if reply.calls.is_empty() {
+            sitting.log.append(Body::EmptyStep {
+                step,
+                text: reply.text,
+            })?;
+            continue;
+        }
+
+        let mut done = false;
+        for call in &reply.calls {
+            if sitting.handle(step, call)? {
+                done = true;
+                break;
+            }
+        }
+        if done {
+            break "done";
+        }
+
+        if config.check_every > 0 && step % config.check_every == 0 {
+            let results = gate::run(&sitting.canvas, palette);
+            failing = gate::failures(&results);
+            sitting.log.append(Body::Check {
+                step,
+                failures: failing.clone(),
+                results,
+            })?;
+        }
+    };
+
+    // The gate always runs once more at the end: a sitting that ends with failing checks is a
+    // sitting that failed, however it ended.
+    let results = gate::run(&sitting.canvas, palette);
+    let passed = gate::passed(&results);
+    sitting.log.append(Body::SittingEnd {
+        canvas_hash: sitting.canvas.hash(),
+        passed,
+        reason: reason.to_string(),
+        steps: step,
+        failures: gate::failures(&results),
+    })?;
+
+    Ok(Finished {
+        canvas: sitting.canvas,
+        passed,
+        reason,
+        steps: step,
+        results,
+    })
+}
+
+impl<W: Write> Sitting<'_, W> {
+    /// Handle one tool call. Returns `true` if it was `done`.
+    fn handle(&mut self, step: u32, call: &RawCall) -> Result<bool> {
+        match call.tool.as_str() {
+            "done" => {
+                self.log.append(Body::Done { step })?;
+                return Ok(true);
+            }
+            "undo" => self.undo()?,
+            name => self.tool(name, &call.args)?,
+        }
+        Ok(false)
+    }
+
+    fn tool(&mut self, name: &str, args: &Value) -> Result<()> {
+        let outcome = tools::parse(name, args)
+            .and_then(|call| tools::apply(&mut self.canvas, self.palette, &call));
+        match outcome {
+            Err(refusal) => self.refuse(name, &refusal),
+            Ok(Outcome::Mutated { previous }) => {
+                let seq = self.log.append(Body::Op {
+                    tool: name.to_string(),
+                    args: args.clone(),
+                    digest: self.canvas.hash(),
+                })?;
+                self.pending_undo = Some((seq, previous));
+                self.just_undone = false;
+                Ok(())
+            }
+            Ok(Outcome::Observed(shown)) => {
+                self.log.append(Body::Read {
+                    tool: name.to_string(),
+                    args: args.clone(),
+                    digest: sha256_hex(&[shown.as_bytes()]),
+                })?;
+                Ok(())
+            }
+        }
+    }
+
+    fn refuse(&mut self, tool: &str, refusal: &Refusal) -> Result<()> {
+        self.log.append(Body::Refused {
+            tool: tool.to_string(),
+            reason: refusal.reason().to_string(),
+            detail: refusal.detail().to_string(),
+        })?;
+        Ok(())
+    }
+
+    /// One small undo (K3, spec § Undo). It reverts the most recent op and only that: after it,
+    /// the painter must make a new op before it may undo again, so repeated `undo` cannot become
+    /// a history scrub by the back door.
+    fn undo(&mut self) -> Result<()> {
+        let reason = if !self.undo_enabled {
+            "undo_disabled"
+        } else if self.just_undone {
+            "undo_needs_new_op"
+        } else {
+            "nothing_to_undo"
+        };
+
+        // `take` moves the record out and leaves `None`, which is what makes a second undo
+        // impossible without a new op putting one back.
+        let pending = if self.undo_enabled {
+            self.pending_undo.take()
+        } else {
+            None
+        };
+        match pending {
+            None => {
+                self.log.append(Body::Refused {
+                    tool: "undo".to_string(),
+                    reason: reason.to_string(),
+                    detail: String::new(),
+                })?;
+            }
+            Some((target, previous)) => {
+                self.canvas.restore(&previous);
+                self.log.append(Body::Undo { target })?;
+                self.just_undone = true;
+            }
+        }
+        Ok(())
+    }
+}
