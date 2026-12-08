@@ -75,6 +75,14 @@ pub enum Body {
         palette: PaletteRef,
         canvas: CanvasSpec,
         config: Config,
+        /// The asset format, when the sitting is making an asset.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+        /// The brief's name, and the other body an actor is checked against (C4).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        brief_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        counterpart: Option<String>,
         /// The ground the brief says this asset sits on, as ramp or colour names.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         ground: Vec<String>,
@@ -130,6 +138,16 @@ pub enum Body {
         step: u32,
         failures: Vec<String>,
         results: Vec<CheckResult>,
+    },
+    /// The asset was written to the library. `failures` are the checks it failed when it was
+    /// written: an asset with a failing check may be published, but the manifest says why it
+    /// should not be used.
+    #[serde(rename = "publish")]
+    Publish {
+        asset: String,
+        kind: String,
+        canvas_hash: String,
+        failures: Vec<String>,
     },
     /// A line the painter wrote to its own journal, for later steps or later sittings.
     #[serde(rename = "note")]
@@ -213,6 +231,12 @@ impl<W: Write> LogWriter<W> {
         }
         self.recent.push_back(line);
         Ok(seq)
+    }
+
+    /// The log's clock, in unix seconds. A manifest takes its date from the same clock the
+    /// events do, so a fixed clock gives a fixed date.
+    pub fn now(&self) -> u64 {
+        self.clock.now()
     }
 
     /// The `seq` the next event will get. Lets a caller name a file after an event before

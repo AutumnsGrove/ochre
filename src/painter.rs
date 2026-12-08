@@ -30,6 +30,11 @@ pub trait Painter {
     /// Produce the next step's reply, or `None` if this painter has nothing more to say.
     fn step(&mut self, step: u32, prompt: &str) -> Option<Reply>;
 
+    /// Who or what is painting, for the manifest. A model reports its model id.
+    fn model(&self) -> String {
+        "unknown".to_string()
+    }
+
     /// Steering notes that arrive just before `step`. Stands in for the web surface and the
     /// note file of milestone 3; a painter that has no notes keeps the default.
     fn arrivals(&mut self, _step: u32) -> Vec<String> {
@@ -68,6 +73,10 @@ impl Painter for ScriptedPainter {
 
     fn arrivals(&mut self, step: u32) -> Vec<String> {
         self.at(step).map(|s| s.notes.clone()).unwrap_or_default()
+    }
+
+    fn model(&self) -> String {
+        "scripted".to_string()
     }
 }
 

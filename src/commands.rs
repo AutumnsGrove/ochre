@@ -24,6 +24,8 @@ pub struct RunArgs {
     pub fixed_clock: Option<u64>,
     /// Where `look` writes its pictures. Nothing is written when this is `None`.
     pub out: Option<PathBuf>,
+    /// The asset library. `publish` and `read assets` say so when this is `None`.
+    pub assets: Option<PathBuf>,
 }
 
 /// Run a scripted sitting. Returns whether it passed the gate.
@@ -41,6 +43,7 @@ pub fn run(args: &RunArgs) -> Result<bool> {
         &mut log,
         &Options {
             out_dir: args.out.clone(),
+            assets_dir: args.assets.clone(),
         },
     )?;
 

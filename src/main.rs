@@ -40,6 +40,9 @@ enum Command {
         /// Where `look` writes its pictures, in a folder named for the sitting
         #[arg(long, value_name = "DIR", default_value = "out")]
         out: PathBuf,
+        /// The asset library: where `publish` writes, and `read assets` looks
+        #[arg(long, value_name = "DIR", default_value = "assets")]
+        assets: PathBuf,
     },
     /// Rebuild a canvas from a log alone and check it against what the log recorded
     Replay {
@@ -79,6 +82,7 @@ fn dispatch(command: Command) -> Result<ExitCode> {
             canvas_out,
             fixed_clock,
             out,
+            assets,
         } => commands::run(&RunArgs {
             script,
             palette,
@@ -86,6 +90,7 @@ fn dispatch(command: Command) -> Result<ExitCode> {
             canvas_out,
             fixed_clock,
             out: Some(out),
+            assets: Some(assets),
         })
         .map(verdict),
         Command::Replay {

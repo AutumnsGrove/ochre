@@ -170,6 +170,8 @@ pub enum Refusal {
     OutOfBounds(String),
     /// A well-formed call that this canvas cannot do, such as rotating a wide canvas by 90.
     Unsupported(String),
+    /// What the call would create is already there, such as publishing under a taken name.
+    Exists(String),
 }
 
 impl Refusal {
@@ -180,6 +182,7 @@ impl Refusal {
             Refusal::UnknownColour(_) => "unknown_colour",
             Refusal::OutOfBounds(_) => "out_of_bounds",
             Refusal::Unsupported(_) => "unsupported",
+            Refusal::Exists(_) => "exists",
         }
     }
 
@@ -189,7 +192,8 @@ impl Refusal {
             | Refusal::BadArgs(d)
             | Refusal::UnknownColour(d)
             | Refusal::OutOfBounds(d)
-            | Refusal::Unsupported(d) => d,
+            | Refusal::Unsupported(d)
+            | Refusal::Exists(d) => d,
         }
     }
 }

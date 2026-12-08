@@ -11,18 +11,25 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::assets;
 use crate::canvas::Canvas;
 use crate::error::{Error, Result};
+use crate::formats;
 use crate::gate::{self, CheckResult};
 use crate::hash::sha256_hex;
 use crate::layout::Layout;
 use crate::log::{Body, CanvasSpec, LogWriter, PaletteRef};
+use crate::manifest::Manifest;
 use crate::observe;
 use crate::painter::{Painter, RawCall, ScriptStep};
 use crate::palette::Palette;
 use crate::prompt::{self, PromptInput};
 use crate::render;
 use crate::tools::{self, Outcome, Refusal};
+
+// `publish` and the asset library reads live in a child module, which can see this module's
+// private fields and keeps this file about the loop.
+mod publish;
 
 /// Written into every log, because K23 says the artefact must not imply more than it delivers.
 const REPRODUCES: &str = "canvas, ops, decisions, queue and gate results; not the model";
@@ -67,9 +74,19 @@ pub struct Definition {
     #[serde(default)]
     pub layout: Option<Layout>,
     /// What the brief says this asset sits on, as ramp or colour names. `look` draws its frame
-    /// on the first of them.
+    /// on the first of them, and C5 measures against all of them.
     #[serde(default)]
     pub ground: Vec<String>,
+    /// The asset format (`prop`, `actor`...). A sitting that declares one is making an asset,
+    /// which is what switches on the asset checks and makes `publish` available.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// The brief's name, for the manifest. C9 insists on one.
+    #[serde(default)]
+    pub brief_id: String,
+    /// For an actor: the id of the published asset it must read differently from (C4).
+    #[serde(default)]
+    pub counterpart: Option<String>,
 }
 
 /// What a run needs that is not part of the sitting itself.
@@ -78,13 +95,15 @@ pub struct Options {
     /// Where `look` writes its pictures, in a folder named for the sitting. `None` renders and
     /// logs them but writes no files, which is what the unit tests want.
     pub out_dir: Option<PathBuf>,
+    /// The asset library, where `publish` writes and `read assets` looks. `None` means there
+    /// is no library, and those tools say so rather than guess.
+    pub assets_dir: Option<PathBuf>,
 }
 
 /// A sitting id becomes a folder name, so it is held to a short, boring alphabet. Otherwise a
 /// script with `"sitting": "../../x"` could write pictures outside the output directory.
 fn check_sitting_id(id: &str) -> Result<()> {
-    let boring = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.';
-    if id.is_empty() || id.len() > 64 || id.starts_with('.') || !id.chars().all(boring) {
+    if !assets::valid_id(id) {
         return Err(Error::Script(format!(
             "sitting id `{id}` must be 1 to 64 characters of letters, digits, - _ and ., not starting with a dot"
         )));
@@ -184,6 +203,13 @@ fn parse_args<T: for<'de> Deserialize<'de>>(
 type PendingUndo = (u64, Vec<(usize, u8)>);
 
 struct Sitting<'a, W: Write> {
+    /// Who is painting, for the manifest.
+    model: String,
+    brief_hash: String,
+    /// Set by `publish`. From then on the canvas is fixed, so the manifest stays true.
+    published: Option<Manifest>,
+    /// The other body, for an actor's C4.
+    counterpart: Option<Canvas>,
     options: &'a Options,
     ground: [u8; 3],
     definition: &'a Definition,
@@ -213,6 +239,23 @@ pub fn run<W: Write>(
     let config = &definition.config;
     check_sitting_id(&definition.sitting)?;
     let ground = render::ground_colour(palette, &definition.ground)?;
+    if let Some(kind) = &definition.kind
+        && !formats::is_kind(kind)
+    {
+        return Err(Error::Script(format!(
+            "kind `{kind}` is not a format; the formats are {}",
+            formats::KINDS.join(", ")
+        )));
+    }
+    let counterpart = match (&definition.counterpart, &options.assets_dir) {
+        (None, _) => None,
+        (Some(id), Some(library)) => Some(assets::load(library, id)?),
+        (Some(id), None) => {
+            return Err(Error::Script(format!(
+                "counterpart `{id}` needs an asset library to be read from"
+            )));
+        }
+    };
     if config.queue_cap == 0 {
         // Otherwise a note would be accepted and then never consumed.
         return Err(Error::Script("queue_cap must be at least 1".into()));
@@ -227,6 +270,10 @@ pub fn run<W: Write>(
 
     let brief_hash = sha256_hex(&[definition.brief.as_bytes()]);
     let mut sitting = Sitting {
+        model: painter.model(),
+        brief_hash: brief_hash.clone(),
+        published: None,
+        counterpart,
         options,
         ground,
         definition,
@@ -252,6 +299,9 @@ pub fn run<W: Write>(
         },
         canvas: definition.canvas.clone(),
         config: config.clone(),
+        kind: definition.kind.clone(),
+        brief_id: definition.brief_id.clone(),
+        counterpart: definition.counterpart.clone(),
         ground: definition.ground.clone(),
         layout: layout.map(Layout::hash),
         reproduces: REPRODUCES.to_string(),
@@ -330,10 +380,7 @@ pub fn run<W: Write>(
 
     // The gate always runs once more at the end: a sitting that ends with failing checks is a
     // sitting that failed, however it ended.
-    let results = gate::run(
-        &sitting.canvas,
-        &gate::Context::new(palette).with_layout(layout),
-    );
+    let results = sitting.gate_results();
     let passed = gate::passed(&results);
     sitting.log.append(Body::SittingEnd {
         canvas_hash: sitting.canvas.hash(),
@@ -362,6 +409,7 @@ impl<W: Write> Sitting<'_, W> {
             }
             "undo" => self.undo()?,
             "look" => self.look(step, &call.args)?,
+            "publish" => self.publish(&call.args)?,
             "note" => self.note(&call.args)?,
             "read" => self.read(&call.args)?,
             // These three take no arguments, and one that is given some is refused rather than
@@ -388,14 +436,43 @@ impl<W: Write> Sitting<'_, W> {
         Ok(false)
     }
 
+    /// What the gate needs to know about this sitting. For an asset sitting that includes its
+    /// format, its ground, the manifest once published, and the other body for an actor.
+    fn context<'s>(
+        &'s self,
+        ground: &'s [String],
+        manifest: Option<&'s Manifest>,
+    ) -> gate::Context<'s> {
+        let asset = self
+            .definition
+            .kind
+            .as_deref()
+            .map(|kind| gate::AssetContext {
+                kind,
+                ground,
+                manifest,
+                counterpart: self.counterpart.as_ref(),
+            });
+        gate::Context::new(self.palette)
+            .with_layout(self.layout)
+            .with_asset(asset)
+    }
+
+    /// The gate as it stands: against the ground the painter declared when it published, or the
+    /// brief's ground before that.
+    fn gate_results(&self) -> Vec<CheckResult> {
+        let ground = match &self.published {
+            Some(manifest) => manifest.ground.as_slice(),
+            None => self.definition.ground.as_slice(),
+        };
+        gate::run(&self.canvas, &self.context(ground, self.published.as_ref()))
+    }
+
     /// Run the gate now and log the result. The loop does this on a timer and the painter can
     /// do it on demand with `check`; either way it is the same event, so a reader of the log
     /// sees one kind of record however the gate came to run.
     fn check(&mut self, step: u32) -> Result<()> {
-        let results = gate::run(
-            &self.canvas,
-            &gate::Context::new(self.palette).with_layout(self.layout),
-        );
+        let results = self.gate_results();
         self.failing = gate::failures(&results);
         self.log.append(Body::Check {
             step,
@@ -518,14 +595,10 @@ impl<W: Write> Sitting<'_, W> {
                 .collect::<Vec<_>>()
                 .join("\n"),
             "log" => self.log.tail(READ_LOG_LINES).join("\n"),
-            // Listing published assets needs `publish`, which does not exist yet. Say so, rather
-            // than answer "none" and be wrong the day one is published.
-            "assets" => {
-                return self.refuse(
-                    "read",
-                    &Refusal::Unsupported("`read assets` is not available yet".to_string()),
-                );
-            }
+            "assets" => match self.assets_text()? {
+                Ok(text) => text,
+                Err(refusal) => return self.refuse("read", &refusal),
+            },
             other => {
                 return self.refuse(
                     "read",
@@ -553,8 +626,18 @@ impl<W: Write> Sitting<'_, W> {
     }
 
     fn tool(&mut self, name: &str, args: &Value) -> Result<()> {
-        let outcome = tools::parse(name, args)
-            .and_then(|call| tools::apply(&mut self.canvas, self.palette, &call));
+        let parsed = tools::parse(name, args);
+        if let Ok(call) = &parsed
+            && call.mutates()
+            && let Some(done) = &self.published
+        {
+            let fixed = Refusal::Unsupported(format!(
+                "`{}` is published and fixed; changing the canvas now would make its manifest untrue",
+                done.id
+            ));
+            return self.refuse(name, &fixed);
+        }
+        let outcome = parsed.and_then(|call| tools::apply(&mut self.canvas, self.palette, &call));
         match outcome {
             Err(refusal) => self.refuse(name, &refusal),
             Ok(Outcome::Mutated { previous }) => {
@@ -592,6 +675,13 @@ impl<W: Write> Sitting<'_, W> {
     /// the painter must make a new op before it may undo again, so repeated `undo` cannot become
     /// a history scrub by the back door.
     fn undo(&mut self) -> Result<()> {
+        if let Some(done) = &self.published {
+            let fixed = Refusal::Unsupported(format!(
+                "`{}` is published and fixed, so there is nothing to undo",
+                done.id
+            ));
+            return self.refuse("undo", &fixed);
+        }
         let reason = if !self.undo_enabled {
             "undo_disabled"
         } else if self.just_undone {
