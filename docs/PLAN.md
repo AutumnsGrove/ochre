@@ -87,9 +87,11 @@ model. A model makes every failure ambiguous: was that the prompt, the harness, 
 
 **Do not** add a model, a web page, or a database here. Files are enough.
 
-**Status, 2026-12-08.** Acceptance 1, 2 and 3 are demonstrated by `tests/milestone0.rs`, which drives the built binary,
-and the undo tests fail when `restore` is sabotaged. Acceptance 4 is **half** shown: one off-palette pixel fails C1 with
-the right id. The door half is blocked on [O11](DECISIONS.md), so **milestone 0 is not finished**.
+**Status, 2026-12-08.** All four acceptance items are demonstrated by `tests/milestone0.rs`, which drives the built
+binary. Sabotaging `restore` fails four undo tests, and making C6 always pass fails three acceptance tests, so the
+tests can fail. Acceptance 4 uses the door model from K37: a declared door rectangle over a blocked mask fails C6, and
+one off-palette pixel fails C1, each with its own check id. **Not covered:** the wall half of C6, which waits for the
+map room. Milestone 0 is done for what it set out to prove.
 
 ---
 

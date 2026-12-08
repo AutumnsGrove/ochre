@@ -257,7 +257,7 @@ Arithmetic, per `RULES.md` rule 6. Each check has an id, returns numbers, and pa
 
 | id | Check | Measure |
 |---|---|---|
-| C6 | **Mask agreement** | Every door painted in the canvas has walkable cells in the mask behind it. Every wall in the mask is painted as an obstacle. Reported as a count of disagreements |
+| C6 | **Mask agreement** | Every door painted in the canvas has walkable cells in the mask behind it. Every wall in the mask is painted as an obstacle. Reported as a count of disagreements. Until `layout.png` ingestion, doors are declared rectangles over a text mask (K37), and only the door half is built |
 | C7 | **Reachability** | Every walkable cell is reachable from the declared entry points. Flood fill |
 | C8 | **Coverage** | Fraction of the canvas that is non-background, against a floor, so a map cannot pass by being empty |
 | C10 | **Orphan detail** | Heuristic: regions that *look* like doors or stairs but are not in the layout. **Reported, not failed** — it exists to make the plausible-but-wrong failure visible to Autumn, not to be trusted |
