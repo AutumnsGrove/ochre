@@ -1,0 +1,45 @@
+{
+  "id": "crate-01",
+  "kind": "prop",
+  "w": 16,
+  "h": 16,
+  "palette": "dusk-salvage",
+  "palette_version": 2,
+  "palette_hash": "a0bcef208b46b3b703f9f881ec8211cc9836efcd0bb475490f35553af50b4eae",
+  "ground": [
+    "ground"
+  ],
+  "scale": 11,
+  "sitting": "m1-crate-01",
+  "persona": "sprite-painter",
+  "brief": "m1-crate",
+  "brief_hash": "3ba3dd8229a06916e6797d460797f5202cfd751d896fee9c01f50f212c158fb0",
+  "model": "scripted",
+  "date": "2026-12-08",
+  "checks": [
+    {
+      "id": "C1",
+      "name": "palette conformance",
+      "passed": true,
+      "measured": 0.0
+    },
+    {
+      "id": "C2",
+      "name": "dimensions and scale",
+      "passed": true,
+      "measured": 11.0
+    },
+    {
+      "id": "C3",
+      "name": "thumbnail readability",
+      "passed": true,
+      "measured": 0.0
+    },
+    {
+      "id": "C5",
+      "name": "contrast against ground",
+      "passed": true,
+      "measured": 0.08235294117647059
+    }
+  ]
+}

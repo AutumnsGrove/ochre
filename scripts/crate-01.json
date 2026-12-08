@@ -1,0 +1,43 @@
+{
+  "sitting": "m1-crate-01",
+  "persona": "sprite-painter",
+  "brief": "A wooden crate, seen from above, 16x16. Written by an agent to prove the sprite room works at milestone 1; it is a test brief, not one of Autumn's.",
+  "brief_id": "m1-crate",
+  "canvas": { "width": 16, "height": 16 },
+  "kind": "prop",
+  "ground": ["ground"],
+  "steps": [
+    { "calls": [
+      { "tool": "read", "args": { "what": "brief" } },
+      { "tool": "palette" },
+      { "tool": "rect", "args": { "x": 0, "y": 0, "w": 16, "h": 16, "c": "wood_1" } },
+      { "tool": "rect", "args": { "x": 1, "y": 1, "w": 14, "h": 14, "c": "copper" } },
+      { "tool": "px", "args": { "x": 0, "y": 0, "c": "empty" } },
+      { "tool": "px", "args": { "x": 15, "y": 0, "c": "empty" } },
+      { "tool": "px", "args": { "x": 0, "y": 15, "c": "empty" } },
+      { "tool": "px", "args": { "x": 15, "y": 15, "c": "empty" } },
+      { "tool": "look" }
+    ] },
+    { "calls": [
+      { "tool": "rect", "args": { "x": 3, "y": 3, "w": 10, "h": 10, "c": "rust-lit" } },
+      { "tool": "line", "args": { "x0": 6, "y0": 3, "x1": 6, "y1": 12, "c": "rust" } },
+      { "tool": "line", "args": { "x0": 9, "y0": 3, "x1": 9, "y1": 12, "c": "rust" } },
+      { "tool": "check" }
+    ] },
+    { "calls": [
+      { "tool": "line", "args": { "x0": 1, "y0": 1, "x1": 14, "y1": 1, "c": "wood_6" } },
+      { "tool": "line", "args": { "x0": 1, "y0": 2, "x1": 1, "y1": 14, "c": "wood_6" } },
+      { "tool": "px", "args": { "x": 2, "y": 2, "c": "wood_1" } },
+      { "tool": "px", "args": { "x": 13, "y": 2, "c": "wood_1" } },
+      { "tool": "px", "args": { "x": 2, "y": 13, "c": "wood_1" } },
+      { "tool": "px", "args": { "x": 13, "y": 13, "c": "wood_1" } },
+      { "tool": "note", "args": { "text": "frame lit from the top-left, nails in the corners, two seams in the panel" } },
+      { "tool": "look" },
+      { "tool": "check" }
+    ] },
+    { "calls": [
+      { "tool": "publish", "args": { "name": "crate-01", "ground": ["ground"] } },
+      { "tool": "done" }
+    ] }
+  ]
+}

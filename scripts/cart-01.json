@@ -1,0 +1,237 @@
+{
+  "sitting": "m1-cart-01",
+  "persona": "sprite-painter",
+  "brief": "A hand cart with one wheel visible and pipe in it, 24x16. Written by an agent to prove the sprite room works at milestone 1; it is a test brief, not one of Autumn's.",
+  "brief_id": "m1-cart",
+  "canvas": {
+    "width": 24,
+    "height": 16
+  },
+  "kind": "prop",
+  "ground": [
+    "ground"
+  ],
+  "steps": [
+    {
+      "calls": [
+        {
+          "tool": "read",
+          "args": {
+            "what": "brief"
+          }
+        },
+        {
+          "tool": "rect",
+          "args": {
+            "x": 3,
+            "y": 5,
+            "w": 19,
+            "h": 7,
+            "c": "rust-lit"
+          }
+        },
+        {
+          "tool": "ellipse",
+          "args": {
+            "x": 5,
+            "y": 7,
+            "w": 9,
+            "h": 9,
+            "c": "rust_5"
+          }
+        },
+        {
+          "tool": "look",
+          "args": {}
+        },
+        {
+          "tool": "check",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "tool": "rect",
+          "args": {
+            "x": 1,
+            "y": 1,
+            "w": 17,
+            "h": 2,
+            "c": "metal_5"
+          }
+        },
+        {
+          "tool": "line",
+          "args": {
+            "x0": 1,
+            "y0": 1,
+            "x1": 17,
+            "y1": 1,
+            "c": "metal_6"
+          }
+        },
+        {
+          "tool": "rect",
+          "args": {
+            "x": 1,
+            "y": 3,
+            "w": 17,
+            "h": 2,
+            "c": "metal_5"
+          }
+        },
+        {
+          "tool": "line",
+          "args": {
+            "x0": 1,
+            "y0": 3,
+            "x1": 17,
+            "y1": 3,
+            "c": "metal_6"
+          }
+        },
+        {
+          "tool": "line",
+          "args": {
+            "x0": 3,
+            "y0": 5,
+            "x1": 21,
+            "y1": 5,
+            "c": "copper"
+          }
+        },
+        {
+          "tool": "line",
+          "args": {
+            "x0": 3,
+            "y0": 11,
+            "x1": 21,
+            "y1": 11,
+            "c": "rust"
+          }
+        },
+        {
+          "tool": "line",
+          "args": {
+            "x0": 9,
+            "y0": 6,
+            "x1": 9,
+            "y1": 7,
+            "c": "rust"
+          }
+        },
+        {
+          "tool": "line",
+          "args": {
+            "x0": 16,
+            "y0": 6,
+            "x1": 16,
+            "y1": 10,
+            "c": "rust"
+          }
+        },
+        {
+          "tool": "line",
+          "args": {
+            "x0": 21,
+            "y0": 9,
+            "x1": 23,
+            "y1": 12,
+            "c": "rust-lit"
+          }
+        },
+        {
+          "tool": "line",
+          "args": {
+            "x0": 21,
+            "y0": 10,
+            "x1": 23,
+            "y1": 13,
+            "c": "rust-lit"
+          }
+        },
+        {
+          "tool": "check",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "tool": "ellipse",
+          "args": {
+            "x": 7,
+            "y": 9,
+            "w": 5,
+            "h": 5,
+            "c": "wood_1"
+          }
+        },
+        {
+          "tool": "line",
+          "args": {
+            "x0": 7,
+            "y0": 11,
+            "x1": 11,
+            "y1": 11,
+            "c": "rust_5"
+          }
+        },
+        {
+          "tool": "line",
+          "args": {
+            "x0": 9,
+            "y0": 9,
+            "x1": 9,
+            "y1": 13,
+            "c": "rust_5"
+          }
+        },
+        {
+          "tool": "rect",
+          "args": {
+            "x": 9,
+            "y": 11,
+            "w": 1,
+            "h": 1,
+            "c": "copper"
+          }
+        },
+        {
+          "tool": "note",
+          "args": {
+            "text": "the wheel is a light rim with a dark inside and light spokes, which is what reads as a wheel at nine pixels; two pipes stick out past the back of the bed"
+          }
+        },
+        {
+          "tool": "look",
+          "args": {}
+        },
+        {
+          "tool": "check",
+          "args": {}
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "tool": "publish",
+          "args": {
+            "name": "cart-01",
+            "ground": [
+              "ground"
+            ]
+          }
+        },
+        {
+          "tool": "done",
+          "args": {}
+        }
+      ]
+    }
+  ]
+}

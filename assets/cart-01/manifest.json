@@ -1,0 +1,45 @@
+{
+  "id": "cart-01",
+  "kind": "prop",
+  "w": 24,
+  "h": 16,
+  "palette": "dusk-salvage",
+  "palette_version": 2,
+  "palette_hash": "a0bcef208b46b3b703f9f881ec8211cc9836efcd0bb475490f35553af50b4eae",
+  "ground": [
+    "ground"
+  ],
+  "scale": 11,
+  "sitting": "m1-cart-01",
+  "persona": "sprite-painter",
+  "brief": "m1-cart",
+  "brief_hash": "60583acec157764cc48e83d3ca2f36c81987511b221e3a89dcfdc5110b0dda29",
+  "model": "scripted",
+  "date": "2026-12-08",
+  "checks": [
+    {
+      "id": "C1",
+      "name": "palette conformance",
+      "passed": true,
+      "measured": 0.0
+    },
+    {
+      "id": "C2",
+      "name": "dimensions and scale",
+      "passed": true,
+      "measured": 11.0
+    },
+    {
+      "id": "C3",
+      "name": "thumbnail readability",
+      "passed": true,
+      "measured": 0.0423728813559322
+    },
+    {
+      "id": "C5",
+      "name": "contrast against ground",
+      "passed": true,
+      "measured": 0.08235294117647059
+    }
+  ]
+}
