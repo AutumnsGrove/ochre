@@ -129,6 +129,34 @@ impl<W: Write> Sitting<'_, W> {
         Ok(())
     }
 
+    /// The canvas of a published asset, for `stamp`. Refused if there is no library, no such
+    /// asset, or the asset was painted in a different palette, since its pixel values are
+    /// indices into that palette and would mean other colours here.
+    pub(super) fn stamp_source(
+        &self,
+        id: &str,
+    ) -> std::result::Result<crate::canvas::Canvas, Refusal> {
+        let Some(library) = &self.options.assets_dir else {
+            return Err(Refusal::Unsupported(
+                "no asset library is configured".into(),
+            ));
+        };
+        if !assets::valid_id(id) {
+            return Err(Refusal::BadArgs(format!("asset id `{id}` is not allowed")));
+        }
+        let unknown = |e: crate::error::Error| {
+            Refusal::UnknownAsset(format!("`{id}` could not be read from the library: {e}"))
+        };
+        let manifest = assets::manifest(library, id).map_err(unknown)?;
+        if manifest.palette != self.palette.name {
+            return Err(Refusal::Unsupported(format!(
+                "`{id}` was painted in the {} palette, not {}, so its pixels would mean other colours",
+                manifest.palette, self.palette.name
+            )));
+        }
+        assets::load(library, id).map_err(unknown)
+    }
+
     /// `read assets`: what is in the library, one line each. The outer `Result` is a failure of
     /// the harness; the inner one is a refusal for the painter.
     pub(super) fn assets_text(&self) -> Result<std::result::Result<String, Refusal>> {

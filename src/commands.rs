@@ -64,13 +64,15 @@ pub struct ReplayArgs {
     pub log: PathBuf,
     pub palette: PathBuf,
     pub canvas_out: Option<PathBuf>,
+    /// The asset library, needed only by a log that stamps a published asset.
+    pub assets: Option<PathBuf>,
 }
 
 /// Rebuild a canvas from a log alone and check it against what the log recorded.
 pub fn replay(args: &ReplayArgs) -> Result<()> {
     let events = log::read_events(&read(&args.log, "log")?)?;
     let palette = Palette::load(&args.palette)?;
-    let replayed = replay::replay(&events, &palette)?;
+    let replayed = replay::replay(&events, &palette, args.assets.as_deref())?;
 
     if let Some(path) = &args.canvas_out {
         write(path, &replayed.canvas.to_json()?, "canvas")?;

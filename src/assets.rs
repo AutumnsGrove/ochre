@@ -177,6 +177,18 @@ pub fn list(library: &Path) -> Result<Vec<Manifest>> {
     Ok(manifests)
 }
 
+/// One asset's manifest, by id.
+pub fn manifest(library: &Path, id: &str) -> Result<Manifest> {
+    if !valid_id(id) {
+        return Err(Error::Script(format!("asset id `{id}` is not allowed")));
+    }
+    let path = library.join(id).join("manifest.json");
+    let text = fs::read_to_string(&path)
+        .map_err(|e| Error::io(format!("cannot read {}", path.display()), e))?;
+    serde_json::from_str(&text)
+        .map_err(|e| Error::json(format!("{} is not a manifest", path.display()), e))
+}
+
 /// An asset's canvas, by id.
 pub fn load(library: &Path, id: &str) -> Result<Canvas> {
     if !valid_id(id) {

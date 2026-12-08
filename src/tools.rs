@@ -70,6 +70,19 @@ pub enum Call {
     Clear {
         c: String,
     },
+    /// Copy a rectangle of a published sprite onto the canvas. Its empty pixels are left alone,
+    /// so a sprite with a transparent background stamps as its shape and not as a box.
+    Stamp {
+        /// The id of a published asset.
+        src: String,
+        sx: u32,
+        sy: u32,
+        sw: u32,
+        sh: u32,
+        x: u32,
+        y: u32,
+        flip: Option<Axis>,
+    },
     /// Sample one pixel (`w` and `h` of 1) or a rectangle.
     Probe {
         x: u32,
@@ -84,6 +97,15 @@ impl Call {
     /// or a `read`.
     pub fn mutates(&self) -> bool {
         !matches!(self, Call::Probe { .. })
+    }
+
+    /// The published asset this call copies from, if it copies from one. The loop and replay
+    /// both need to fetch it before the call can run.
+    pub fn stamp_source(&self) -> Option<&str> {
+        match self {
+            Call::Stamp { src, .. } => Some(src),
+            _ => None,
+        }
     }
 }
 
@@ -160,6 +182,19 @@ struct ProbeArgs {
     h: Option<u32>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StampArgs {
+    src: String,
+    sx: u32,
+    sy: u32,
+    sw: u32,
+    sh: u32,
+    x: u32,
+    y: u32,
+    flip: Option<String>,
+}
+
 /// A tool call the studio will not perform. Every refusal is logged (K17), with a stable
 /// `reason` code the painter and the replay can both rely on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,6 +207,8 @@ pub enum Refusal {
     Unsupported(String),
     /// What the call would create is already there, such as publishing under a taken name.
     Exists(String),
+    /// The call names a published asset that is not in the library, or cannot be read.
+    UnknownAsset(String),
 }
 
 impl Refusal {
@@ -183,6 +220,7 @@ impl Refusal {
             Refusal::OutOfBounds(_) => "out_of_bounds",
             Refusal::Unsupported(_) => "unsupported",
             Refusal::Exists(_) => "exists",
+            Refusal::UnknownAsset(_) => "unknown_asset",
         }
     }
 
@@ -193,7 +231,8 @@ impl Refusal {
             | Refusal::UnknownColour(d)
             | Refusal::OutOfBounds(d)
             | Refusal::Unsupported(d)
-            | Refusal::Exists(d) => d,
+            | Refusal::Exists(d)
+            | Refusal::UnknownAsset(d) => d,
         }
     }
 }
@@ -309,6 +348,30 @@ pub fn parse(tool: &str, args: &Value) -> Result<Call, Refusal> {
             let a: ClearArgs = args_of(tool, args)?;
             Ok(Call::Clear { c: a.c })
         }
+        "stamp" => {
+            let a: StampArgs = args_of(tool, args)?;
+            sized(tool, a.sw, a.sh)?;
+            let flip = match a.flip.as_deref() {
+                None => None,
+                Some("horizontal") => Some(Axis::Horizontal),
+                Some("vertical") => Some(Axis::Vertical),
+                Some(other) => {
+                    return Err(Refusal::BadArgs(format!(
+                        "`stamp` flip must be `horizontal` or `vertical`, not `{other}`"
+                    )));
+                }
+            };
+            Ok(Call::Stamp {
+                src: a.src,
+                sx: a.sx,
+                sy: a.sy,
+                sw: a.sw,
+                sh: a.sh,
+                x: a.x,
+                y: a.y,
+                flip,
+            })
+        }
         "probe" => {
             let a: ProbeArgs = args_of(tool, args)?;
             let (w, h) = match (a.w, a.h) {
@@ -339,7 +402,57 @@ pub fn parse(tool: &str, args: &Value) -> Result<Call, Refusal> {
 /// Run a call. Every refusal is decided before the first pixel is touched, so a refused call
 /// never leaves a half-painted canvas behind.
 pub fn apply(canvas: &mut Canvas, palette: &Palette, call: &Call) -> Result<Outcome, Refusal> {
+    apply_with(canvas, palette, call, None)
+}
+
+/// Run a call that may need a source canvas: `stamp` copies from one. The caller fetches it by
+/// `Call::stamp_source`, which keeps this function free of files, so it can be used the same way
+/// by the live loop and by replay.
+pub fn apply_with(
+    canvas: &mut Canvas,
+    palette: &Palette,
+    call: &Call,
+    source: Option<&Canvas>,
+) -> Result<Outcome, Refusal> {
     match call {
+        Call::Stamp {
+            sx,
+            sy,
+            sw,
+            sh,
+            x,
+            y,
+            flip,
+            ..
+        } => {
+            let source = source.ok_or_else(|| {
+                Refusal::Unsupported("`stamp` needs its source asset to be loaded".into())
+            })?;
+            check_box(source, "stamp source", *sx, *sy, *sw, *sh)?;
+            check_box(canvas, "stamp", *x, *y, *sw, *sh)?;
+            let mut previous = Vec::new();
+            for dy in 0..*sh {
+                for dx in 0..*sw {
+                    // Which source pixel lands on this destination pixel, after any flip.
+                    let from_x = match flip {
+                        Some(Axis::Horizontal) => sx + (sw - 1 - dx),
+                        _ => sx + dx,
+                    };
+                    let from_y = match flip {
+                        Some(Axis::Vertical) => sy + (sh - 1 - dy),
+                        _ => sy + dy,
+                    };
+                    let value = source.get(from_x, from_y).unwrap_or(EMPTY);
+                    if value == EMPTY {
+                        continue;
+                    }
+                    if let Some(index) = canvas.index(x + dx, y + dy) {
+                        previous.push((index, canvas.set_index(index, value)));
+                    }
+                }
+            }
+            Ok(Outcome::Mutated { previous })
+        }
         Call::Px { x, y, c } => {
             let colour = colour_value(palette, c)?;
             check_cell(canvas, *x, *y)?;
@@ -883,5 +996,122 @@ mod tests {
             apply(&mut c, &palette(), &off).unwrap_err().reason(),
             "out_of_bounds"
         );
+    }
+
+    // --- stamp ---------------------------------------------------------------------------
+
+    /// A 3x2 source: `a b .` over `. c a`, where `.` is empty.
+    fn source() -> Canvas {
+        Canvas::from_pixels(3, 2, vec![0, 1, EMPTY, EMPTY, 2, 0]).unwrap()
+    }
+
+    fn stamp(c: &mut Canvas, args: Value) -> Result<Outcome, Refusal> {
+        let call = parse("stamp", &args).expect("should parse");
+        apply_with(c, &palette(), &call, Some(&source()))
+    }
+
+    fn at(x: u32, y: u32) -> Value {
+        json!({"src":"s","sx":0,"sy":0,"sw":3,"sh":2,"x":x,"y":y})
+    }
+
+    #[test]
+    fn a_stamp_copies_the_painted_pixels_and_leaves_the_empty_ones_alone() {
+        let mut c = canvas(5, 4);
+        run(&mut c, "rect", json!({"x":0,"y":0,"w":5,"h":4,"c":"c"}));
+        stamp(&mut c, at(1, 1)).unwrap();
+        // The source's two empty pixels did not punch holes: the `c` under them survives.
+        assert_eq!(show(&c), ["22222", "20122", "22202", "22222"]);
+    }
+
+    #[test]
+    fn a_stamp_onto_a_blank_canvas_is_just_the_shape() {
+        let mut c = canvas(4, 3);
+        stamp(&mut c, at(0, 0)).unwrap();
+        assert_eq!(show(&c), ["01..", ".20.", "...."]);
+    }
+
+    #[test]
+    fn a_stamp_can_copy_part_of_the_source() {
+        let mut c = canvas(3, 3);
+        stamp(
+            &mut c,
+            json!({"src":"s","sx":1,"sy":0,"sw":2,"sh":2,"x":0,"y":0}),
+        )
+        .unwrap();
+        assert_eq!(show(&c), ["1..", "20.", "..."]);
+    }
+
+    #[test]
+    fn a_stamp_can_flip_the_copy_either_way() {
+        let mut h = canvas(3, 2);
+        let mut args = at(0, 0);
+        args["flip"] = json!("horizontal");
+        stamp(&mut h, args).unwrap();
+        assert_eq!(show(&h), [".10", "02."]);
+
+        let mut v = canvas(3, 2);
+        let mut args = at(0, 0);
+        args["flip"] = json!("vertical");
+        stamp(&mut v, args).unwrap();
+        assert_eq!(show(&v), [".20", "01."]);
+    }
+
+    #[test]
+    fn a_stamp_records_what_it_overwrote_so_undo_can_put_it_back() {
+        let mut c = canvas(4, 3);
+        run(&mut c, "rect", json!({"x":0,"y":0,"w":4,"h":3,"c":"c"}));
+        let before = c.hash();
+        let Outcome::Mutated { previous } = stamp(&mut c, at(0, 0)).unwrap() else {
+            panic!("a stamp mutates");
+        };
+        assert_eq!(
+            previous.len(),
+            4,
+            "only the four painted source pixels were written"
+        );
+        c.restore(&previous);
+        assert_eq!(c.hash(), before);
+    }
+
+    #[test]
+    fn a_stamp_that_does_not_fit_is_refused_and_changes_nothing() {
+        let mut c = canvas(4, 3);
+        let before = c.hash();
+        // Off the destination, then a source rectangle that runs off the source.
+        assert_eq!(
+            stamp(&mut c, at(2, 0)).unwrap_err().reason(),
+            "out_of_bounds"
+        );
+        let wide = json!({"src":"s","sx":1,"sy":0,"sw":3,"sh":2,"x":0,"y":0});
+        assert_eq!(stamp(&mut c, wide).unwrap_err().reason(), "out_of_bounds");
+        assert_eq!(c.hash(), before);
+    }
+
+    #[test]
+    fn a_stamp_with_no_source_loaded_is_unsupported_rather_than_a_panic() {
+        let mut c = canvas(4, 3);
+        let call = parse("stamp", &at(0, 0)).unwrap();
+        let refusal = apply_with(&mut c, &palette(), &call, None).unwrap_err();
+        assert_eq!(refusal.reason(), "unsupported");
+        assert_eq!(call.stamp_source(), Some("s"));
+    }
+
+    #[test]
+    fn stamp_arguments_are_checked_like_every_other_tools() {
+        let reason = |args: Value| parse("stamp", &args).unwrap_err().reason();
+        assert_eq!(
+            reason(json!({"src":"s","sx":0,"sy":0,"sw":0,"sh":1,"x":0,"y":0})),
+            "bad_args"
+        );
+        assert_eq!(
+            reason(json!({"src":"s","sx":0,"sy":0,"sw":1,"sh":1,"x":0,"y":0,"flip":"sideways"})),
+            "bad_args"
+        );
+        assert_eq!(
+            reason(json!({"src":"s","sx":0,"sy":0,"sw":1,"sh":1,"x":0,"y":0,"rotate":90})),
+            "bad_args"
+        );
+        assert_eq!(reason(json!({"src":"s"})), "bad_args");
+        assert!(parse("stamp", &at(0, 0)).unwrap().mutates());
     }
 }

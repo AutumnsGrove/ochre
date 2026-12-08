@@ -637,7 +637,19 @@ impl<W: Write> Sitting<'_, W> {
             ));
             return self.refuse(name, &fixed);
         }
-        let outcome = parsed.and_then(|call| tools::apply(&mut self.canvas, self.palette, &call));
+        // A stamp copies from a published asset, which has to be fetched first. Its hash goes in
+        // the log with the op, so replay can prove it is reading the very same source.
+        let source = match parsed.as_ref().ok().and_then(|call| call.stamp_source()) {
+            Some(id) => match self.stamp_source(id) {
+                Ok(canvas) => Some(canvas),
+                Err(refusal) => return self.refuse(name, &refusal),
+            },
+            None => None,
+        };
+        let source_hash = source.as_ref().map(Canvas::hash);
+        let outcome = parsed.and_then(|call| {
+            tools::apply_with(&mut self.canvas, self.palette, &call, source.as_ref())
+        });
         match outcome {
             Err(refusal) => self.refuse(name, &refusal),
             Ok(Outcome::Mutated { previous }) => {
@@ -645,6 +657,7 @@ impl<W: Write> Sitting<'_, W> {
                     tool: name.to_string(),
                     args: args.clone(),
                     digest: self.canvas.hash(),
+                    source: source_hash,
                 })?;
                 self.pending_undo = Some((seq, previous));
                 self.just_undone = false;

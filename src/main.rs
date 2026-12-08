@@ -52,6 +52,9 @@ enum Command {
         palette: PathBuf,
         #[arg(long)]
         canvas_out: Option<PathBuf>,
+        /// The asset library, needed only by a log that stamps a published asset
+        #[arg(long, value_name = "DIR")]
+        assets: Option<PathBuf>,
     },
     /// Run the gate on a canvas file. Exits 1 if any check fails.
     Gate {
@@ -97,10 +100,12 @@ fn dispatch(command: Command) -> Result<ExitCode> {
             log,
             palette,
             canvas_out,
+            assets,
         } => commands::replay(&ReplayArgs {
             log,
             palette,
             canvas_out,
+            assets,
         })
         .map(|()| ExitCode::SUCCESS),
         Command::Gate {

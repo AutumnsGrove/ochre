@@ -7,6 +7,9 @@
 
 use std::collections::HashSet;
 
+use std::path::Path;
+
+use crate::assets;
 use crate::canvas::Canvas;
 use crate::error::{Error, Result};
 use crate::log::{Body, Event};
@@ -24,7 +27,10 @@ pub struct Replayed {
     pub complete: bool,
 }
 
-pub fn replay(events: &[Event], palette: &Palette) -> Result<Replayed> {
+/// Rebuild the canvas from `events`. A log that stamps a published asset also needs `library`,
+/// the folder those assets are in, because a stamp copies from a file; the log carries a hash of
+/// each source and replay refuses to go on if the library's copy is not the one that was used.
+pub fn replay(events: &[Event], palette: &Palette, library: Option<&Path>) -> Result<Replayed> {
     let Some(Event {
         body:
             Body::SittingStart {
@@ -50,7 +56,13 @@ pub fn replay(events: &[Event], palette: &Palette) -> Result<Replayed> {
     let mut canvas = Canvas::blank(spec.width, spec.height)?;
     let mut applied = 0;
     for event in events {
-        let Body::Op { tool, args, digest } = &event.body else {
+        let Body::Op {
+            tool,
+            args,
+            digest,
+            source,
+        } = &event.body
+        else {
             continue;
         };
         if undone.contains(&event.seq) {
@@ -63,7 +75,11 @@ pub fn replay(events: &[Event], palette: &Palette) -> Result<Replayed> {
                 r.detail()
             ))
         })?;
-        match tools::apply(&mut canvas, palette, &call) {
+        let stamped = call
+            .stamp_source()
+            .map(|id| load_source(library, id, source.as_deref(), event.seq))
+            .transpose()?;
+        match tools::apply_with(&mut canvas, palette, &call, stamped.as_ref()) {
             Ok(Outcome::Mutated { .. }) => {}
             Ok(Outcome::Observed(_)) => {
                 return Err(Error::Replay(format!(
@@ -111,6 +127,35 @@ pub fn replay(events: &[Event], palette: &Palette) -> Result<Replayed> {
         ops_undone: undone.len(),
         complete,
     })
+}
+
+/// Fetch the asset a stamp copied from, and check it is the one the log says was used.
+fn load_source(
+    library: Option<&Path>,
+    id: &str,
+    logged_hash: Option<&str>,
+    seq: u64,
+) -> Result<Canvas> {
+    let Some(library) = library else {
+        return Err(Error::Replay(format!(
+            "op seq {seq} stamps `{id}`, so replay needs the asset library to read it from"
+        )));
+    };
+    let canvas = assets::load(library, id).map_err(|e| {
+        Error::Replay(format!(
+            "op seq {seq} stamps `{id}`, which cannot be read: {e}"
+        ))
+    })?;
+    match logged_hash {
+        Some(hash) if hash == canvas.hash() => Ok(canvas),
+        Some(hash) => Err(Error::Replay(format!(
+            "op seq {seq} stamped `{id}` as {hash}, but the library's `{id}` is {}: it is not the same asset",
+            canvas.hash()
+        ))),
+        None => Err(Error::Replay(format!(
+            "op seq {seq} stamps `{id}` but the log recorded no hash for its source"
+        ))),
+    }
 }
 
 /// The seqs that an `undo` reverts, checking each undo is one the rules allow: it must target

@@ -108,6 +108,10 @@ pub enum Body {
         tool: String,
         args: Value,
         digest: String,
+        /// For `stamp`: the hash of the source canvas it copied from. Published assets are never
+        /// overwritten, so this is what lets replay prove it is reading the same source.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<String>,
     },
     /// A tool call that changed nothing. `digest` is the hash of what the painter was shown.
     #[serde(rename = "read")]
@@ -299,6 +303,7 @@ mod tests {
                 tool: "px".into(),
                 args: json!({"x": 1, "y": 2, "c": "rust"}),
                 digest: "abc".into(),
+                source: None,
             },
             Body::Undo { target: 0 },
             Body::Refused {
