@@ -4,126 +4,13 @@
 //! trusts the library's own idea of success: determinism is byte equality of two log files,
 //! replay is a hash from a separate process, and the gate is shown failing on a real file.
 
+mod common;
+
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
-use ochre::log::{Body, read_events};
-
-const PALETTE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/palettes/dusk-salvage.json");
-
-struct Ran {
-    code: i32,
-    stdout: String,
-    stderr: String,
-}
-
-impl Ran {
-    /// The value of a `key: value` line the binary printed.
-    fn field(&self, key: &str) -> String {
-        let prefix = format!("{key}: ");
-        self.stdout
-            .lines()
-            .find_map(|l| l.strip_prefix(&prefix))
-            .unwrap_or_else(|| panic!("no `{key}` line in:\n{}", self.stdout))
-            .to_string()
-    }
-}
-
-fn ochre(args: &[&str]) -> Ran {
-    let out = Command::new(env!("CARGO_BIN_EXE_ochre"))
-        .args(args)
-        .output()
-        .expect("the ochre binary should run");
-    Ran {
-        code: out.status.code().expect("exited normally"),
-        stdout: String::from_utf8(out.stdout).unwrap(),
-        stderr: String::from_utf8(out.stderr).unwrap(),
-    }
-}
-
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ochre-it-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-fn s(path: &Path) -> &str {
-    path.to_str().unwrap()
-}
-
-/// Run a script file and return what it did. `fixed` stamps every event with time 0.
-fn run_script(dir: &Path, name: &str, script: &str, fixed: bool) -> (Ran, PathBuf, PathBuf) {
-    let script_path = dir.join(format!("{name}.script.json"));
-    let log = dir.join(format!("{name}.jsonl"));
-    let canvas = dir.join(format!("{name}.canvas.json"));
-    fs::write(&script_path, script).unwrap();
-    let mut args = vec![
-        "run",
-        "--script",
-        s(&script_path),
-        "--palette",
-        PALETTE,
-        "--log",
-        s(&log),
-        "--canvas-out",
-        s(&canvas),
-    ];
-    if fixed {
-        args.extend(["--fixed-clock", "0"]);
-    }
-    (ochre(&args), log, canvas)
-}
-
-fn replay(log: &Path, canvas_out: &Path) -> Ran {
-    ochre(&[
-        "replay",
-        "--log",
-        s(log),
-        "--palette",
-        PALETTE,
-        "--canvas-out",
-        s(canvas_out),
-    ])
-}
-
-/// A 16x16 sitting from a list of steps, each given as raw JSON.
-fn script(config: &str, steps: &[&str]) -> String {
-    format!(
-        r#"{{"sitting":"s-test","persona":"scripted","brief":"test","canvas":{{"width":16,"height":16}},
-            "config":{config},"steps":[{}]}}"#,
-        steps.join(",")
-    )
-}
-
-fn px(x: u32, y: u32, c: &str) -> String {
-    format!(r#"{{"tool":"px","args":{{"x":{x},"y":{y},"c":"{c}"}}}}"#)
-}
-
-fn step(calls: &[&str]) -> String {
-    format!(r#"{{"calls":[{}]}}"#, calls.join(","))
-}
-
-const UNDO: &str = r#"{"tool":"undo"}"#;
-const DONE: &str = r#"{"tool":"done"}"#;
-
-fn events_of(log: &Path) -> Vec<Body> {
-    read_events(&fs::read_to_string(log).unwrap())
-        .unwrap()
-        .into_iter()
-        .map(|e| e.body)
-        .collect()
-}
-
-fn fixture(name: &str) -> String {
-    fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures")
-            .join(name),
-    )
-    .unwrap()
-}
+use common::*;
+use ochre::log::Body;
 
 // --- 1. Determinism ---------------------------------------------------------------------
 
@@ -371,7 +258,8 @@ fn a_refused_call_is_an_event_and_the_sitting_goes_on() {
         &[&step(&[
             &px(0, 0, "no-such-colour"),
             &px(99, 0, "rust"),
-            r#"{"tool":"fill"}"#,
+            // The sprite room has no brush (ROOMS.md), so this stays an unknown tool.
+            r#"{"tool":"brush"}"#,
             r#"{"tool":"px","args":{"x":0,"y":0,"colour":"rust"}}"#,
             &px(0, 0, "rust"),
             DONE,
